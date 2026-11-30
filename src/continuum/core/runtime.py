@@ -440,8 +440,18 @@ class Runtime:
                     to_status=RunStatus.RECOVERING.value, reason="resume"), actor=actor))
 
     def _settle_effects(self, ctx: RunContext) -> bool:
-        """Process human decisions, then reconcile. True if writes may proceed."""
+        """Reconcile, then dispatch authorized retries. True if writes may proceed.
+
+        Order matters (I4): a human-approved or at-risk retry is a new side-effecting
+        attempt, so it goes out only once every *other* unresolved effect is settled.
+        The gateway enforces the same rule; this order lets one pass do both.
+        """
         actor = f"runtime:{ctx.lease.owner_id}"
+        report = self.reconciler.reconcile(ctx)
+        if not report.resolved:
+            self.journal.set_status(ctx, RunStatus.AWAITING_RECONCILIATION,
+                                    "unresolved external effects require reconciliation")
+            return False
         with self.store.read() as q:
             authorized = q.actions(ctx.run_id, [ActionStatus.AUTHORIZED.value])
             retry = []
@@ -450,16 +460,13 @@ class Runtime:
                 approved = approval is not None and approval.decision == "approved"
                 if self._is_write(a.tool_name) and (q.attempts(a.action_id) or approved):
                     retry.append(a)
-        for action in retry:  # human-approved or explicitly authorized retries first
+        for action in retry:  # human-approved or explicitly authorized retries
             outcome = self.gateway.dispatch_authorized(ctx, action.action_id, actor=actor,
                                                        retry_reason="authorized_retry")
             if outcome.status == "lease_lost":
                 return False
-        report = self.reconciler.reconcile(ctx)
-        if not report.resolved:
-            self.journal.set_status(ctx, RunStatus.AWAITING_RECONCILIATION,
-                                    "unresolved external effects require reconciliation")
-            return False
+            if outcome.status in ("unknown", "blocked"):
+                break  # the final check below stops the run for reconciliation
         with self.store.read() as q:
             if q.actions(ctx.run_id, [s.value for s in UNRESOLVED_ACTION_STATUSES]):
                 self.journal.set_status(ctx, RunStatus.AWAITING_RECONCILIATION,

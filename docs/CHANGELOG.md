@@ -4,6 +4,10 @@
 
 Memory without a model, and free models only by default (D-049).
 
+### Fixed (recovery safety)
+- **Authorized retries respect the unresolved-effect gate (I4).** A human `retry_at_risk` or an approved write was dispatched through `ToolGateway.dispatch_authorized`, which skipped the "no write while another effect is unresolved" check that `propose` applies, and `_settle_effects` sent these retries *before* reconciling. Now the runtime reconciles first and the gateway refuses such a dispatch with `blocked_unresolved` (the action stays `authorized`). The reconciler's same-key idempotent retry is the one exemption (docs/04 §8).
+- **Same-key retries only when the whole dispatch fits in the dedupe window (R5/R6).** The reconciler compared only *now* with the retention deadline, so a retry approved just before expiry could reach the service, up to `timeout_seconds` later, after the window closed. It now requires `now + timeout_seconds < first attempt + retention_seconds`; otherwise the action falls back to the authoritative query or a human (docs/04 §6).
+
 ### Added
 - **Standalone skill `agent-continuity`** (`standalone-skills/`): a separate, sellable `SKILL.md` skill with a one-file, standard-library journal (user's own words, content-fingerprinted checks, effect ledger that blocks after a lost push or deploy). Independent of the `continuum` package, PostgreSQL and the MCP server; no change to Continuum's state, events or runtime.
 - **Session digest (no model):** Continuum's own extractive compression of the whole session: every user request and decision, then the most specific statements of each turn, without near-duplicates, across the whole timeline, each with its `[#N]`. Default when no model is configured; ~0.15 s for a 1M-character session; offline check 20/32, equal to the model-written memory.

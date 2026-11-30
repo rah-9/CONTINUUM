@@ -116,8 +116,11 @@ class Reconciler:
             return False
         first = attempts[0].started_at
         # The key was first used at the first attempt; dedupe is only relied on
-        # strictly inside the documented window.
-        return self.clock.now() < first + timedelta(seconds=retention)
+        # strictly inside the documented window. The retry being decided now can
+        # reach the service as late as its full timeout from now, so the whole
+        # dispatch must fit inside that window, not just its start.
+        latest_arrival = self.clock.now() + timedelta(seconds=m.timeout_seconds)
+        return latest_arrival < first + timedelta(seconds=retention)
 
     def _observe(self, run: RunContext, m: ToolManifest, action: ActionRow
                  ) -> dict[str, Any] | None:
@@ -139,7 +142,8 @@ class Reconciler:
     def _idempotent_retry(self, run: RunContext, action: ActionRow, actor: str,
                           report: ReconcileReport) -> None:
         outcome = self.gateway.dispatch_authorized(run, action.action_id, actor=actor,
-                                                   retry_reason="idempotent_same_key")
+                                                   retry_reason="idempotent_same_key",
+                                                   same_key_retry=True)
         report.retried.append(action.action_id)
         if outcome.status == "ok":
             report.confirmed.append(action.action_id)
