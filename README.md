@@ -405,7 +405,7 @@ Each change follows [`docs/06-DEV-WORKFLOW.md`](docs/06-DEV-WORKFLOW.md):
 2. Spec and docs first; contract changes update every affected doc and the changelog.
 3. A failing test first for ledger, state or recovery behaviour.
 4. `make check` locally.
-5. CI runs the same gates against PostgreSQL 16, plus a lab smoke run.
+5. CI (run manually; see docs/06 §5) runs the same gates against PostgreSQL 16, plus a lab smoke run.
 
 Results are reported honestly: unknown cost is never zero, pauses are not successes, and fake-model results are not presented as live evidence.
 
