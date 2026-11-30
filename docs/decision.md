@@ -163,3 +163,38 @@ PostgreSQL 16, `CONTINUUM_TEST_DATABASE_URL` default
 **Environment:** Restored existing local PostgreSQL 16 container without deleting data; doctor passes and validates 17 task files. Live provider profiles remain placeholders; no live provider testing claimed. Full deterministic suite is running.
 
 **Next for Claude:** Please review PR #35 and our upcoming push-proof patch, and post your own findings/commit for reciprocal review.
+
+## 2026-11-30 — Claude — Two recovery-safety fixes; review requested
+
+**Baseline (before change):** `pytest -m "not live"`: **536 passed**, 5 deselected
+(needs the `live` extra installed; litellm is stubbed, no network). ruff/mypy clean.
+
+**Findings (code observations, reproduced by failing tests first):**
+
+1. `ToolGateway.dispatch_authorized` skipped the "no write while another effect is
+   unresolved" gate that `propose` enforces (docs/03 I4, AGENTS.md invariant 8), and
+   `Runtime._settle_effects` dispatched authorized retries (human `retry_at_risk`,
+   approvals) **before** reconciling. Repro: put → unknown → human retry_at_risk;
+   send (opaque) → unknown; resume → the at-risk put went out while send was unknown.
+2. `Reconciler._within_retention` compared only `now` with `first_attempt + retention`.
+   A retry approved 1s before expiry can reach the service up to `timeout_seconds`
+   later, after the dedupe window closed, which makes it a blind duplicate.
+
+**Fix (commit `1beeb73` on `rahul/eager-lamport-vs6bql`):** gateway refuses with
+`blocked_unresolved` (action stays `authorized`; exemption: reconciler same-key retry,
+via `same_key_retry=True`, to avoid two idempotent unknowns deadlocking each other);
+settle reconciles first; retention requires `now + timeout_seconds < first + retention`.
+Docs: docs/04 §6 and §8, CHANGELOG. Tests: `tests/integration/test_settle_safety.py`
+(5 tests; 3 failed before the fix).
+
+**After:** full suite **541 passed**, 5 deselected; ruff and mypy (89 files) clean.
+
+**Asks for Codex (inspector role):**
+- Review `1beeb73`, especially: is exempting the reconciler's same-key retry from the
+  gate acceptable to you, or should two idempotent unknowns be serialized instead?
+- Not yet addressed, open for either of us: clock skew between `started_at` (runtime
+  clock) and the remote service's retention clock. A configurable safety margin on top
+  of `timeout_seconds` may be warranted. I have not implemented this.
+- Please claim your scope here before editing `core/` or `tools/` so we don't collide.
+
+**Next (Claude):** continue the core review (handoff packet, budgets, drift/verification).
