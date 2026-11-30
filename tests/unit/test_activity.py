@@ -373,8 +373,8 @@ def test_erasing_a_shadow_store_removes_read_only_git_objects(tmp_path, monkeypa
     ("git push origin main", ("origin", [("main", "main")])),
     ("git push -u origin feature/x", ("origin", [("feature/x", "feature/x")])),
     ("git push origin HEAD:refs/heads/release", ("origin", [("HEAD", "release")])),
-    ("git -C /srv/app push --force-with-lease origin main", ("origin", [("main", "main")])),
-    ("pytest -q && git push origin main", ("origin", [("main", "main")])),
+    ("git push --force-with-lease origin main", ("origin", [("main", "main")])),
+    ("pytest -q && git push origin main", None),
     ("git push --tags", None),              # tags cannot be proven by a branch
     ("git push origin :old-branch", None),  # a deletion
     ("git status", None),
@@ -393,3 +393,70 @@ def test_a_probe_never_runs_with_injected_options(tmp_path):
     assert probe_push(repo, "git push --upload-pack=touch_pwned origin main") is None
     assert probe_push(repo, "git push 'origin;rm' main") is None
     assert not (tmp_path / "pwned").exists()
+
+
+@pytest.mark.parametrize("command", [
+    "git -C /different/repo push origin main",
+    "git -c remote.origin.url=/different/remote push origin main",
+    "git push --repo other main",
+    "git push --repo=other origin main",
+    "git push --receive-pack custom-helper origin main",
+    "git push -o notify=someone origin main",
+    "git push --push-option=notify=someone origin main",
+    "git push --dry-run origin main",
+    "git push --future-target-option origin main",
+    "env GIT_DIR=/different/repo/.git git push origin main",
+    "GIT_CONFIG_COUNT=1 git push origin main",
+    "echo git push origin main",
+    "cd /different/repo && git push origin main",
+    "git push origin main && curl https://example.invalid/write",
+    "git push origin main;curl https://example.invalid/write",
+    "git push",
+    "git push origin",
+])
+def test_push_probe_rejects_unmodeled_options_before_reading_any_remote(tmp_path,
+                                                                      monkeypatch, command):
+    from continuum.coding import reconcile
+
+    calls = []
+
+    def matching_remote(root, *args):
+        calls.append(args)
+        if args[0] == "symbolic-ref":
+            return "main\n"
+        if args[0] == "rev-parse":
+            return "a" * 40 + "\n"
+        if args[0] == "ls-remote":
+            return "a" * 40 + "\trefs/heads/main\n"
+        return "origin\n"
+
+    monkeypatch.setattr(reconcile, "_git", matching_remote)
+    assert reconcile.probe_push(tmp_path, command) is None
+    assert calls == []
+
+
+def test_push_probe_cannot_use_matching_origin_as_proof_for_an_overridden_remote(tmp_path):
+    from continuum.coding.reconcile import probe_push
+
+    repo = tmp_path / "work"
+    remote = tmp_path / "origin.git"
+    other = tmp_path / "other.git"
+    for path in (remote, other):
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(path)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+    for args in (("config", "user.name", "test"), ("config", "user.email", "test@example.test"),
+                 ("remote", "add", "origin", str(remote))):
+        subprocess.run(["git", *args], cwd=repo, check=True)
+    (repo / "a.txt").write_text("one\n")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "one"], cwd=repo, check=True)
+    subprocess.run(["git", "push", "-q", "origin", "main"], cwd=repo, check=True)
+
+    assert probe_push(repo, "git push origin main") is not None
+    assert probe_push(repo, f"git -c remote.origin.url={other} push origin main") is None
+    assert probe_push(repo, f"git -C {other} push origin main") is None
+    subprocess.run(["git", "config", "remote.origin.pushurl", str(other)], cwd=repo,
+                   check=True)
+    assert probe_push(repo, "git push origin main") is None
+    assert subprocess.run(["git", "ls-remote", str(other)], capture_output=True,
+                          check=True).stdout == b""

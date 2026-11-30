@@ -31,10 +31,10 @@ from typing import Any
 
 PROBE_TIMEOUT = 15.0
 _SAFE = re.compile(r"^[\w./:@+~-]+$")
-_PUSH_FLAGS_WITH_VALUE = frozenset({"--repo", "--receive-pack", "--exec", "-o",
-                                    "--push-option", "--signed"})
-_UNPROVABLE = frozenset({"--all", "--mirror", "--tags", "--delete", "-d", "--prune",
-                         "--follow-tags"})
+_PUSH_FLAGS = frozenset({"-u", "--set-upstream", "-f", "--force", "--force-with-lease",
+                         "--force-if-includes", "--atomic", "--no-atomic", "-q", "--quiet",
+                         "-v", "--verbose", "--porcelain", "--progress", "--no-progress",
+                         "--thin", "--no-thin", "--verify", "--no-verify"})
 
 
 def push_targets(command: str) -> tuple[str | None, list[tuple[str, str]]] | None:
@@ -42,45 +42,34 @@ def push_targets(command: str) -> tuple[str | None, list[tuple[str, str]]] | Non
     command is not one, or pushes something a branch comparison cannot prove (tags,
     deletions, mirrors)."""
     try:
-        words = shlex.split(command)
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        words = list(lexer)
     except ValueError:
         return None
-    for i, word in enumerate(words):
-        if word.rsplit("/", 1)[-1] == "git":
-            rest = words[i + 1:]
-            while rest and rest[0] in ("-C", "-c"):          # git -C dir / -c k=v
-                rest = rest[2:]
-            if not rest or rest[0] != "push":
-                continue
-            args = rest[1:]
-            if any(a in _UNPROVABLE for a in args) or any(
-                    a in ("&&", "||", ";", "|") for a in args):
-                args = args[:next((k for k, a in enumerate(args)
-                                   if a in ("&&", "||", ";", "|")), len(args))]
-                if any(a in _UNPROVABLE for a in args):
-                    return None
-            positional: list[str] = []
-            skip = False
-            for a in args:
-                if skip:
-                    skip = False
-                    continue
-                if a in _PUSH_FLAGS_WITH_VALUE:
-                    skip = True
-                    continue
-                if a.startswith("-"):
-                    continue
-                positional.append(a)
-            remote = positional[0] if positional else None
-            refs: list[tuple[str, str]] = []
-            for spec in positional[1:]:
-                spec = spec.lstrip("+")
-                src, _, dst = spec.partition(":")
-                if not src:
-                    return None                              # ":branch" deletes
-                refs.append((src, (dst or src).removeprefix("refs/heads/")))
-            return remote, refs
-    return None
+    # A shell wrapper, environment prefix or compound command can change the target
+    # or contain additional effects. Proving one push cannot resolve the whole call.
+    if "\n" in command or len(words) < 2 or words[0].rsplit("/", 1)[-1] != "git" \
+            or words[1] != "push" or any(
+                word and all(c in "();<>|&" for c in word) for word in words):
+        return None
+    positional: list[str] = []
+    for arg in words[2:]:
+        if arg in _PUSH_FLAGS or arg.startswith("--force-with-lease="):
+            continue
+        if arg.startswith("-"):
+            return None
+        positional.append(arg)
+    remote = positional[0] if positional else None
+    refs: list[tuple[str, str]] = []
+    for spec in positional[1:]:
+        spec = spec.lstrip("+")
+        src, _, dst = spec.partition(":")
+        if not src:
+            return None                                      # ":branch" deletes
+        refs.append((src, (dst or src).removeprefix("refs/heads/")))
+    return remote, refs
 
 
 def _git(root: Path, *args: str, timeout: float = PROBE_TIMEOUT) -> str | None:
@@ -107,18 +96,16 @@ def probe_push(root: str | Path, command: str,
     if found is None:
         return None
     remote, refs = found
-    if not refs:                                           # `git push`: current branch
-        branch = (_git(root, "symbolic-ref", "--quiet", "--short", "HEAD") or "").strip()
-        if not branch:
-            return None
-        refs = [(branch, branch)]
-        if remote is None:
-            remote = (_git(root, "config", "--get", f"branch.{branch}.remote")
-                      or "origin").strip()
-    remote = remote or "origin"
+    if remote is None or not refs:
+        return None                                       # default push rules vary
     if not _SAFE.match(remote) or remote.startswith("-") or any(
             not _SAFE.match(r) or r.startswith("-") for pair in refs for r in pair):
         return None
+    config = _git(root, "config", "--name-only", "--list")
+    if config is None or any(re.fullmatch(
+            r"url\..*|remote\..*\.(?:pushurl|mirror|receivepack)|push\.(?:followtags|pushoption)",
+            key.lower()) for key in config.splitlines()):
+        return None                                       # fetch URL is not push proof
     evidence = []
     for src, dst in refs:
         local = (pushed or {}).get(src) or (_git(root, "rev-parse", "--verify", "--quiet",

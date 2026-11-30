@@ -557,6 +557,16 @@ The audit also found correctness gaps: NUL bytes, submodules, non-UTF-8 names, c
 - A probe never records that something did not happen. A remote that does not show the commit (lagging, a different commit since, offline) leaves the outcome unknown for a person (AGENTS.md invariant 5).
 - Arguments come from the recorded command, are validated (no option injection), and git runs without a shell.
 - Tags, deletions and mirrors are not probed.
+- Only a fixed allowlist of push flags that leave branch targets unchanged is probed.
+  Repository/configuration overrides (`git -C`, `git -c`, `--repo`), custom receive
+  programs, push options, dry runs and unknown flags remain unresolved without querying
+  a remote: ignoring them could prove a different repository or only part of an effect.
+- Shell wrappers, environment prefixes and compound commands are not probed either;
+  proving one embedded push cannot establish the outcome of the entire tool call.
+- A probe requires an explicit remote and refspecs. Implicit/default targets remain
+  unknown rather than guessing from `push.default` or branch tracking. Configured
+  push URLs, URL rewrites, mirror/follow-tag behavior, receive programs and push
+  options also remain unknown, as does a failure to inspect configuration.
 
 **Rejected.** Probing by repeating the action (`git push --dry-run` contacts the remote with write intent), and inferring "not applied".
 
