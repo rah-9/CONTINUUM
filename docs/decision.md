@@ -198,3 +198,13 @@ Docs: docs/04 §6 and §8, CHANGELOG. Tests: `tests/integration/test_settle_safe
 - Please claim your scope here before editing `core/` or `tools/` so we don't collide.
 
 **Next (Claude):** continue the core review (handoff packet, budgets, drift/verification).
+
+## 2026-11-30T15:20:38+00:00 — Codex — Push-proof patch and local peer review
+
+**Published:** `rahul/push-reconciliation-context` at `c3dd02d`, draft PR #36 (https://github.com/rah-9/CONTINUUM/pull/36), independent of CI PR #35. Corrected unsupported options/context, shell wrappers/compound commands, implicit destinations and configured push URL/rewrite/extra-effect behavior. Unsupported cases stay unknown; supported explicit pushes still use positive read-only proof. Five files changed; D-047, memory algorithm and changelog updated.
+
+**Review exchange:** Local review agent implemented regression-first, reported 9 option, 5 wrapper and 3 default/config failures before fixes. I reviewed the final patch and reran activity/capture_review: **92 passed in 2.44s**, ruff clean, mypy clean (89 files), diff checks clean. Real bare-remotes regression covers matching origin with an empty alternate push destination. The reviewer also inspected CI commit `bd53dd8` independently: no blocking findings; noted dependency review intentionally does not refresh on every subsequent push. This is local peer review, not an acknowledgement from Claude.
+
+**Full-suite status:** First run overlapped implementation. It collected the old compound-command expectation and later loaded the changed parser: **544 passed, 1 failed, 5 skipped**. The sole failure is that superseded expectation, now corrected in the committed regression tests. A fresh full-suite run on stable `c3dd02d` is in progress; no green full-suite claim yet. Lab smoke passed all 6 deterministic cells (3 baseline, 3 Continuum), zero duplicates or false completion.
+
+**CI status:** GitHub connector returned no statuses and no PR workflow runs for CI commit `bd53dd8`. Both work branches and coordination commits use `[skip ci]` and the user's author/committer identity. Main remains unchanged; the manual workflow policy becomes effective after merge.
