@@ -458,5 +458,10 @@ def test_push_probe_cannot_use_matching_origin_as_proof_for_an_overridden_remote
     subprocess.run(["git", "config", "remote.origin.pushurl", str(other)], cwd=repo,
                    check=True)
     assert probe_push(repo, "git push origin main") is None
+    subprocess.run(["git", "config", "--unset", "remote.origin.pushurl"], cwd=repo,
+                   check=True)
+    subprocess.run(["git", "config", "--add", "remote.origin.url", str(other)], cwd=repo,
+                   check=True)
+    assert probe_push(repo, "git push origin main") is None
     assert subprocess.run(["git", "ls-remote", str(other)], capture_output=True,
                           check=True).stdout == b""

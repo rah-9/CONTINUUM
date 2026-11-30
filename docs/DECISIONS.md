@@ -565,7 +565,7 @@ The audit also found correctness gaps: NUL bytes, submodules, non-UTF-8 names, c
   proving one embedded push cannot establish the outcome of the entire tool call.
 - A probe requires an explicit remote and refspecs. Implicit/default targets remain
   unknown rather than guessing from `push.default` or branch tracking. Configured
-  push URLs, URL rewrites, mirror/follow-tag behavior, receive programs and push
+  push URLs, multiple remote URLs, URL rewrites, mirror/follow-tag behavior, receive programs and push
   options also remain unknown, as does a failure to inspect configuration.
 
 **Rejected.** Probing by repeating the action (`git push --dry-run` contacts the remote with write intent), and inferring "not applied".

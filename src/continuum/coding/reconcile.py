@@ -102,9 +102,13 @@ def probe_push(root: str | Path, command: str,
             not _SAFE.match(r) or r.startswith("-") for pair in refs for r in pair):
         return None
     config = _git(root, "config", "--name-only", "--list")
-    if config is None or any(re.fullmatch(
+    if config is None:
+        return None
+    keys = [key.lower() for key in config.splitlines()]
+    # A remote with several URLs pushes to all of them, while ls-remote reads one.
+    if keys.count(f"remote.{remote}.url".lower()) > 1 or any(re.fullmatch(
             r"url\..*|remote\..*\.(?:pushurl|mirror|receivepack)|push\.(?:followtags|pushoption)",
-            key.lower()) for key in config.splitlines()):
+            key) for key in keys):
         return None                                       # fetch URL is not push proof
     evidence = []
     for src, dst in refs:

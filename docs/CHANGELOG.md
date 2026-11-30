@@ -31,7 +31,7 @@ Memory without a model, and free models only by default (D-049).
   remote; only explicitly supported target-preserving flags are probed (D-047).
   Shell wrappers, environment prefixes and compound calls also remain unresolved,
   since proving an embedded push does not prove the whole call succeeded.
-  Implicit targets and configured push URLs, URL rewrites or extra push effects also
+  Implicit targets and configured push URLs, multiple remote URLs, URL rewrites or extra push effects also
   remain unknown instead of using the fetch URL or guessing default branches.
 - The default free OpenRouter model (`nvidia/nemotron-3-nano-30b-a3b:free`) no longer exists (HTTP 404): the default is now `nvidia/nemotron-3.5-lightning:free` with two free fallbacks, and when all are gone a free model OpenRouter lists is used.
 - Commits written with a heredoc (`git commit -F - <<EOF`) were not recognised (1 of 24 on the real session); a test summary counting failures behind a pipe (`| tail`) was taken as a pass; long file paths were cut in tool lines.
