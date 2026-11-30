@@ -116,7 +116,7 @@ timeout_seconds: 20
 | Situation | Automatic action | Reason |
 |---|---|---|
 | Read-only request interrupted | Retry, if still authorized and freshness valid | No external write effect |
-| Idempotent write, documented key+retention still valid | Retry **same action/key/args**, or check first | Duplicate suppression is provided by service contract |
+| Idempotent write, documented key+retention still valid **for the whole retry** (`now + timeout_seconds < first attempt start + retention_seconds`) | Retry **same action/key/args**, or check first | Duplicate suppression is provided by service contract; a retry that could arrive after the window closes is not covered |
 | Authoritative query proves effect present | Mark confirmed with evidence | Positive result identifies the intended effect |
 | Query says absent, but write may still commit or query lags | **Stay unknown / needs_human** | Negative observation does not prove absence |
 | Query proves safe non-commit under explicit atomic/linearizable contract | Record safe-absence evidence; authorize new attempt | Only when connector test validates contract |
@@ -140,6 +140,7 @@ timeout_seconds: 20
 - `confirmed`: requires an external receipt/reference; action becomes confirmed with provenance `human_assisted`, milestone still independently verifies.
 - `abort`: marks skipped and halts required work; not a successful verified completion. On a run that already ended (cancelled, failed, completed) it only marks the action skipped: a terminal run's outcome is never rewritten. `retry_at_risk` on an ended run is refused.
 - `retry_at_risk`: explicitly opts into an action attempt that may duplicate, with warning recorded; never counted as automatically safe recovery.
+- An approved or at-risk action is dispatched only after reconciliation, and only while no **other** effect of the run is `in_flight`, `unknown` or `needs_human` (I4): the gateway refuses it with `blocked_unresolved` and it stays `authorized` until those are settled. The single exception is the reconciler's same-key idempotent retry of an `unknown` action inside its dedupe window, which adds no new effect.
 
 No implicit decision from model text. Protect local HTTP decision endpoint from arbitrary remote access; v1 is loopback only. On resume, process unresolved decisions **before** any new side-effecting action.
 

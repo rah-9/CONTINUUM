@@ -178,11 +178,19 @@ class ToolGateway:
         return self._dispatch(run, tool, action_id, attempt_no, idem_key, bound, actor)
 
     def dispatch_authorized(self, run: RunContext, action_id: str, *, actor: str,
-                            retry_reason: str | None = None) -> GatewayOutcome:
+                            retry_reason: str | None = None,
+                            same_key_retry: bool = False) -> GatewayOutcome:
         """Start a new attempt for an existing action already in an eligible state.
 
         Used by the reconciler (``unknown -> in_flight`` idempotent same-key retry)
-        and for human-authorized ``retry_at_risk`` actions.
+        and for human-authorized ``retry_at_risk`` / approved actions.
+
+        A write is refused (``blocked``) while any *other* effect of the run is
+        unresolved (I4), exactly as in :meth:`propose`. The one exception is
+        ``same_key_retry``: the reconciler re-sending an unknown action with its
+        original key inside the service's dedupe window adds no new effect, and
+        gating it on its unknown peers could leave two such actions blocking
+        each other forever.
         """
         with self.store.read() as q:
             action = q.action(action_id)
@@ -190,13 +198,30 @@ class ToolGateway:
         if tool is None:
             return GatewayOutcome(status="rejected", tool_name=action.tool_name,
                                   action_id=action_id, code="unknown_tool")
+        blocker: str | None = None
         try:
             with self.store.run_tx(run.run_id, run.lease.fence) as tx:
                 action = tx.action(action_id)
-                attempt_no = self._start_attempt(tx, run, action, actor, retry_reason)
+                if tool.manifest.effect == "write" and not same_key_retry:
+                    blocker = next((a.action_id for a in tx.actions(
+                        run.run_id, [s.value for s in UNRESOLVED_ACTION_STATUSES])
+                        if a.action_id != action_id), None)
+                if blocker is not None:
+                    tx.append(make_event(ActionRejected(
+                        action_id=None, tool_name=action.tool_name, code="blocked_unresolved",
+                        reason=f"authorized {action_id} waits: unresolved external effects "
+                               "must be reconciled first",
+                        existing_action_id=blocker), actor=actor))
+                else:
+                    attempt_no = self._start_attempt(tx, run, action, actor, retry_reason)
         except StaleOwnerError as exc:
             return GatewayOutcome(status="lease_lost", tool_name=action.tool_name,
                                   code="stale_owner", message=str(exc))
+        if blocker is not None:
+            return GatewayOutcome(status="blocked", tool_name=action.tool_name,
+                                  action_id=blocker, code="blocked_unresolved",
+                                  message=f"authorized {action_id} not dispatched: an earlier "
+                                          "effect is unresolved")
         self.faults.checkpoint("after_attempt_start_commit", run_id=run.run_id,
                                action_id=action_id, tool=action.tool_name)
         return self._dispatch(run, tool, action_id, attempt_no, action.idempotency_key,
