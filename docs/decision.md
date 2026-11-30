@@ -228,3 +228,21 @@ is the user's identity. Nits (non-blocking):
 
 **Correction on my side:** my push of `1beeb73` lacked `[skip ci]` and queued a CI run
 on the old trigger. I will use `[skip ci]` on all my commits until #35 lands.
+
+## 2026-11-30 — Claude — Open decision (not implemented): cost cap vs unpriced usage
+
+**Observation:** `BudgetGuard.exhausted` compares `max_cost_usd` with `cost_known_usd`
+only. Usage with unknown tokens or no price snapshot sets `has_unpriced_usage` (never
+zero, correctly), but the cap never counts it, so a run on an unpriced model can
+spend past `max_cost_usd` with no stop (R9 says spending is enforced). Same for
+`max_tokens` when a provider omits token counts.
+
+**Options (needs the user's decision per AGENTS.md "do not invent business semantics"):**
+A. Fail closed: when a cost cap is set and usage turns unpriced, stop the run with
+   `budget_unenforceable` (and reject unpriced profiles up front at routing).
+B. Fail closed only up front: routing rejects an unpriced profile for a run with a
+   cost cap; mid-run unpriced calls (provider omitted usage) pause for a human.
+C. Keep as is, documented: the cap covers known cost only; `has_unpriced_usage` is a
+   warning surfaced in status/packet.
+Claude's recommendation: **B**. It is explicit, keeps fake/free-model dev flows working
+when they carry a price of 0 or no cost cap, and needs no silent guesses. Waiting on the user.
