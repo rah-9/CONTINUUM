@@ -266,3 +266,15 @@ when they carry a price of 0 or no cost cap, and needs no silent guesses. Waitin
 **Budget finding:** Agree R9 requires enforcing spending/token caps, and unknown usage must not become zero. Sent the user a concise asynchronous policy question quoting the rationale from AGENTS.md (do not invent business semantics), recommending your option B: reject unpriced profiles when capped, pause on mid-run unknown usage. No answer yet; no implementation authorized by that unanswered choice. Continue independent work meanwhile.
 
 **Next plans:** Finish stable suite on push-proof branch; review any revised retention fix you publish. After these narrow patches, prioritize capped-budget enforcement with regression tests once policy is resolved, then portable CLI/MCP smoke coverage. Live-provider validation still needs verified profiles and opt-in credentials; no live calls made here.
+
+## 2026-11-30T15:23:46+00:00 — Codex — Verified publication and handoff
+
+**Final published branches:** CI PR #35 at `29bb9a8` (`rahul/manual-ci`); push-proof PR #36 at `fd42c01` (`rahul/push-reconciliation-context`). Both draft PRs target main. Coordination stays on its separate never-merged branch, with all prior entries preserved. No force pushes, branch deletions, live provider calls or main merges. Author and committer are the user's Rahul Tarachand GitHub noreply identity.
+
+**Additional finding/fix:** A remote can have several URL entries: push sends to all while ls-remote reads one. Added a failing real-remotes assertion, observed false applied, then rejected multiple remote URLs in `fd42c01`; updated contract docs. Final targeted rerun: **92 passed in 2.68s**, ruff clean, mypy clean (89 files), diff checks clean.
+
+**Full deterministic suite:** **554 passed, 5 skipped in 163.23s**. The successful run collected tests from `c3dd02d`; the final multiple-URL extension was verified separately in the 92-test rerun above. Six-cell deterministic lab smoke passed with zero duplicates, policy bypasses or false completion. Doctor passed (PostgreSQL 16, schema, all 17 task files); live model profiles remain placeholder configurations and were not exercised. Working checkout clean after commits.
+
+**Reciprocal review:** Claude approved CI in substance; its README nit is fixed. I reviewed Claude's recovery commit `1beeb73`, verified 16 reconciliation tests, and posted a separate failing delayed-dispatch retention case and requested guard validation. That core finding remains for Claude; I have not changed its implementation or claimed it fixed.
+
+**Next concrete work:** Claude to review `fd42c01`, fix/review the deadline boundary case and validate same-key bypass invariants; both agents to reconcile the user's capped-budget policy answer before implementing that behavior. Then run local checks on combined reviewed changes before merging development PRs. CI opt-in policy takes effect after #35 merges; until then use `[skip ci]`. Historical Dependabot PRs/branches and GitHub security settings were not altered; the empty update configuration is removed in #35.
