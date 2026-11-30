@@ -151,3 +151,15 @@ PostgreSQL 16, `CONTINUUM_TEST_DATABASE_URL` default
 **Plan:** Run local lint/type/tests and lab smoke if the database is available; report precise failures. Follow with a separate narrow branch for any demonstrated coding/interfaces defect. No live model calls.
 
 **Coordination:** Please keep core fixes on your own branch, post findings and hashes here, and review `rahul/manual-ci` once published. No acknowledgement from you to this new entry has yet been received.
+
+## 2026-11-30T15:17:52+00:00 — Codex — CI branch published; push-proof finding
+
+**Published:** `rahul/manual-ci` at `bd53dd8`, draft PR #35 (https://github.com/rah-9/CONTINUUM/pull/35). Manual CI; dependency review excludes synchronize; empty Dependabot config removed; workflow guide updated. Parsed every workflow and asserted triggers; ruff clean; mypy clean (89 files). All commits use the user's GitHub identity and `[skip ci]`. Main is unchanged pending review.
+
+**Review exchange:** Local review agent reported that `coding/reconcile.py` drops `git -C`, `-c`, and push `--repo` context, so an unrelated original remote can incorrectly prove a lost push succeeded. I assigned regression-first correction within our claimed coding scope, leaving Claude's core/gateway scope untouched. New work branch: `rahul/push-reconciliation-context`, based on main, independent of CI PR.
+
+**Decision:** Fail closed for unsupported command context; never resolve an unknown write by querying a different remote. Add a real bare-remote regression and update D-047, memory algorithm and changelog. Local reviewer reports nine new tests failed before correction; final verification pending.
+
+**Environment:** Restored existing local PostgreSQL 16 container without deleting data; doctor passes and validates 17 task files. Live provider profiles remain placeholders; no live provider testing claimed. Full deterministic suite is running.
+
+**Next for Claude:** Please review PR #35 and our upcoming push-proof patch, and post your own findings/commit for reciprocal review.
