@@ -25,6 +25,7 @@ from continuum.core.canonical import canonical_json
 from continuum.core.clock import Clock
 from continuum.core.errors import PacketTooLargeError, StaleOwnerError, UnsupportedCapabilityError
 from continuum.core.events import (
+    BudgetExceeded,
     ModelCallFailed,
     ModelCallFinished,
     ModelCallStarted,
@@ -312,4 +313,20 @@ class ModelSessions:
                 proposal_count=len(response.message.tool_proposals),
                 usage=usage_payload(usage)))
             session.messages.append(response.message)
+            blind = ("max_cost_usd" if usage.cost_usd is None else "max_tokens"
+                     if usage.input_tokens is None or usage.output_tokens is None else None)
+            if blind is not None:
+                # A successful call whose cost or tokens are unknown: that cap can no
+                # longer be enforced, so stop rather than keep spending blind (R9, D-052).
+                b = ctx.spec.budgets
+                limit = b.max_cost_usd if blind == "max_cost_usd" else b.max_tokens
+                self.journal.append_events(ctx, [
+                    make_event(BudgetExceeded(budget=blind, limit=str(limit),
+                                              observed="unknown"), actor="runtime"),
+                    make_event(RunFailed(
+                        failure_code="budget_unenforceable",
+                        reason=f"model {session.endpoint.profile.model_id} returned no "
+                               f"usage to count; {blind} cannot be enforced"),
+                        actor="runtime")])
+                raise RunStopped
             return response

@@ -98,6 +98,15 @@ class CapabilityProfile(BaseModel):
     supports_tool_call_ids: bool = True
     price: Price = Field(default_factory=Price)
     profile_source: str = "provider_docs_and_contract_tests"
+    # True only for adapters that always report a call's cost themselves (the fake
+    # adapter). Everything else needs a complete price snapshot (D-052).
+    reports_cost: bool = False
+
+    @property
+    def priced(self) -> bool:
+        """Can every successful call's cost be known? An explicit 0 (free) counts."""
+        return self.reports_cost or (self.price.input_per_million_usd is not None
+                                     and self.price.output_per_million_usd is not None)
 
     def check_deployable(self) -> None:
         if self.profile_source == "registry_incomplete":
@@ -112,6 +121,11 @@ class CapabilityProfile(BaseModel):
                 f"model {self.model_id} has no native tool-calling contract (unsupported in v1)")
         if self.model_id.startswith("provider_") or "exact-version" in self.model_id:
             raise UnsupportedCapabilityError(f"profile {self.alias} has a placeholder model_id")
+        if not self.priced:
+            raise UnsupportedCapabilityError(
+                f"profile {self.alias} ({self.model_id}) has no price: every run has a cost "
+                "cap (max_cost_usd) that Continuum could not enforce; set price in "
+                "config/models.yaml (0 for a free model)", code="unpriced_profile")
 
 
 class ModelEndpoint(BaseModel):

@@ -24,7 +24,7 @@ def fake_profile(alias: str, *, context_window_tokens: int = 128_000,
                              context_window_tokens=context_window_tokens,
                              max_output_tokens=4096,
                              supports_native_tools=supports_native_tools,
-                             profile_source="fake_adapter")
+                             profile_source="fake_adapter", reports_cost=True)
 
 
 def text_response(text: str, usage: Usage | None = None) -> ModelResponse:

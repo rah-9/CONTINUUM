@@ -3,6 +3,8 @@
 # Fill exact model IDs and *verified* limits/prices during provider contract
 # testing. Placeholder values below are deliberately rejected at session start
 # (UnsupportedCapabilityError); they are never silently used.
+# A price is required: every run has a cost cap (max_cost_usd) and an unpriced model
+# is refused (D-052). For a free model set both prices to 0.
 # API keys come only from the environment (e.g. ANTHROPIC_API_KEY, OPENAI_API_KEY).
 # Routing (primary/fallbacks/backoff) is part of each task spec's model_policy.
 #

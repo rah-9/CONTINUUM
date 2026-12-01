@@ -605,4 +605,19 @@ The audit also found correctness gaps: NUL bytes, submodules, non-UTF-8 names, c
 
 ---
 
+## D-052 — The cost cap is always enforceable: priced models only; stop on blind usage
+
+**Context.** Every run has a hard `max_cost_usd` (R9), but the cap counted only *known* cost. Usage with no price snapshot, or with token counts the provider omitted, was flagged `has_unpriced_usage` (correctly never zero) and then ignored by the cap, so a run on an unpriced model could spend without limit. The person chose the safe policy (2026-12-01, full permission; Claude's option B in the coordination log).
+
+**Decision.**
+- **Up front:** a profile is deployable only if every successful call's cost can be known: a complete price snapshot (an explicit `0` is a known price, so free models work) or an adapter that reports cost itself (`reports_cost`, set by the fake adapter). Otherwise it is skipped like any unsupported capability (`unpriced_profile`); with none left the run fails `models_exhausted` before any call.
+- **Mid-run:** a *successful* call that still returns unknown cost (or unknown tokens) appends `BudgetExceeded(observed="unknown")` and fails the run `budget_unenforceable` after that one call.
+- **Failed provider calls** (rate limits, outages, timeouts) keep their usage flagged unknown and do not stop the run: providers usually do not bill them, and stopping would disable fallback.
+
+**Rejected.** Pausing instead of failing: v1 has no budget-pause run status and no way to raise a budget on a run, so a pause could never be resumed. Counting unknown cost as a guess: invents numbers (docs/01 §5). Keeping the cap on known cost only: unenforceable spending.
+
+**Limit.** One blind successful call per run can still be spent before the stop; a timeout that the provider did bill stays unknown.
+
+---
+
 _Continuum is proprietary and confidential. © 2026 the Continuum copyright holder. All rights reserved. See [LICENSE](../LICENSE)._
