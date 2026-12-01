@@ -29,6 +29,16 @@ Memory without a model, and free models only by default (D-049).
 - Unused code: two error classes, a lab-only runtime method, a manifest loader, an evidence helper, a lock property and two fault-injection helpers.
 
 ### Fixed
+- Lost-push reconciliation no longer ignores repository/configuration overrides or
+  unmodeled push options. These calls stay unknown without querying an unrelated
+  remote; only explicitly supported target-preserving flags are probed (D-047).
+  Shell wrappers, environment prefixes and compound calls also remain unresolved,
+  since proving an embedded push does not prove the whole call succeeded.
+  Implicit current/simple/upstream targets are derived only from unambiguous branch
+  configuration, including triangular push remotes. Ordinary `insteadOf` URL rewrites
+  remain supported; push-only rewrites, multiple/push URLs, custom remote push maps
+  and extra effects stay unknown instead of proving a different target.
+
 - Semantic enrichment now respects its 1,500-statement bound even when required
   requests/decisions/unknown outcomes exceed it (D-053). Unembedded candidates
   remain available to lexical selection and recall; no journal history is removed.

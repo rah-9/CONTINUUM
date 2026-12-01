@@ -31,56 +31,46 @@ from typing import Any
 
 PROBE_TIMEOUT = 15.0
 _SAFE = re.compile(r"^[\w./:@+~-]+$")
-_PUSH_FLAGS_WITH_VALUE = frozenset({"--repo", "--receive-pack", "--exec", "-o",
-                                    "--push-option", "--signed"})
-_UNPROVABLE = frozenset({"--all", "--mirror", "--tags", "--delete", "-d", "--prune",
-                         "--follow-tags"})
+_PUSH_FLAGS = frozenset({"-u", "--set-upstream", "-f", "--force", "--force-with-lease",
+                         "--force-if-includes", "--atomic", "--no-atomic", "-q", "--quiet",
+                         "-v", "--verbose", "--porcelain", "--progress", "--no-progress",
+                         "--thin", "--no-thin", "--verify", "--no-verify"})
 
 
 def push_targets(command: str) -> tuple[str | None, list[tuple[str, str]]] | None:
     """``(remote, [(local ref, remote branch)])`` of a plain ``git push``; None when the
-    command is not one, or pushes something a branch comparison cannot prove (tags,
-    deletions, mirrors)."""
+    command is not a single plain invocation with allowlisted target-preserving flags.
+    Repository/config overrides, wrappers, compound commands and unmodeled flags fail
+    closed. Missing remote/refspecs are returned for later configuration resolution."""
     try:
-        words = shlex.split(command)
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        words = list(lexer)
     except ValueError:
         return None
-    for i, word in enumerate(words):
-        if word.rsplit("/", 1)[-1] == "git":
-            rest = words[i + 1:]
-            while rest and rest[0] in ("-C", "-c"):          # git -C dir / -c k=v
-                rest = rest[2:]
-            if not rest or rest[0] != "push":
-                continue
-            args = rest[1:]
-            if any(a in _UNPROVABLE for a in args) or any(
-                    a in ("&&", "||", ";", "|") for a in args):
-                args = args[:next((k for k, a in enumerate(args)
-                                   if a in ("&&", "||", ";", "|")), len(args))]
-                if any(a in _UNPROVABLE for a in args):
-                    return None
-            positional: list[str] = []
-            skip = False
-            for a in args:
-                if skip:
-                    skip = False
-                    continue
-                if a in _PUSH_FLAGS_WITH_VALUE:
-                    skip = True
-                    continue
-                if a.startswith("-"):
-                    continue
-                positional.append(a)
-            remote = positional[0] if positional else None
-            refs: list[tuple[str, str]] = []
-            for spec in positional[1:]:
-                spec = spec.lstrip("+")
-                src, _, dst = spec.partition(":")
-                if not src:
-                    return None                              # ":branch" deletes
-                refs.append((src, (dst or src).removeprefix("refs/heads/")))
-            return remote, refs
-    return None
+    # A shell wrapper, environment prefix or compound command can change the target
+    # or contain additional effects. Proving one push cannot resolve the whole call.
+    if "\n" in command or len(words) < 2 or words[0].rsplit("/", 1)[-1] != "git" \
+            or words[1] != "push" or any(
+                word and all(c in "();<>|&" for c in word) for word in words):
+        return None
+    positional: list[str] = []
+    for arg in words[2:]:
+        if arg in _PUSH_FLAGS or arg.startswith("--force-with-lease="):
+            continue
+        if arg.startswith("-"):
+            return None
+        positional.append(arg)
+    remote = positional[0] if positional else None
+    refs: list[tuple[str, str]] = []
+    for spec in positional[1:]:
+        spec = spec.lstrip("+")
+        src, _, dst = spec.partition(":")
+        if not src:
+            return None                                      # ":branch" deletes
+        refs.append((src, (dst or src).removeprefix("refs/heads/")))
+    return remote, refs
 
 
 def _git(root: Path, *args: str, timeout: float = PROBE_TIMEOUT) -> str | None:
@@ -95,6 +85,63 @@ def _git(root: Path, *args: str, timeout: float = PROBE_TIMEOUT) -> str | None:
     return out.stdout.decode("utf-8", "replace") if out.returncode == 0 else None
 
 
+class _AmbiguousTarget(Exception):
+    """Configuration is unavailable, multivalued or not supported for push proof."""
+
+
+def _config_key(key: str) -> str:
+    # Section and variable names ignore case; subsection/remote/branch names do not.
+    parts = key.split(".")
+    return ".".join([parts[0].lower(), *parts[1:-1], parts[-1].lower()])
+
+
+def _config_value(root: Path, keys: list[str], key: str) -> str | None:
+    count = keys.count(_config_key(key))
+    if not count:
+        return None
+    if count != 1:
+        raise _AmbiguousTarget
+    value = _git(root, "config", "--get", key)
+    if value is None:
+        raise _AmbiguousTarget
+    value = value.removesuffix("\n")
+    if not value or "\n" in value:
+        raise _AmbiguousTarget
+    return value
+
+
+def _default_target(root: Path, keys: list[str], remote: str | None
+                    ) -> tuple[str, list[tuple[str, str]]]:
+    """Resolve a single current/simple/upstream branch, never a matching push or map."""
+    branch = _git(root, "symbolic-ref", "--quiet", "--short", "HEAD")
+    if branch is None or not (branch := branch.strip()):
+        raise _AmbiguousTarget
+    prefix = f"branch.{branch}"
+    upstream_remote = _config_value(root, keys, f"{prefix}.remote")
+    if remote is None:
+        remote = (_config_value(root, keys, f"{prefix}.pushRemote")
+                  or _config_value(root, keys, "remote.pushDefault") or upstream_remote)
+    if remote is None or _config_key(f"remote.{remote}.push") in keys:
+        raise _AmbiguousTarget
+    mode = _config_value(root, keys, "push.default") or "simple"
+    destination = branch
+    if mode in ("simple", "upstream"):
+        tracking = _config_value(root, keys, f"{prefix}.merge")
+        if upstream_remote is None or tracking is None or not tracking.startswith("refs/heads/"):
+            raise _AmbiguousTarget
+        upstream_branch = tracking.removeprefix("refs/heads/")
+        if mode == "upstream":
+            if remote != upstream_remote:
+                raise _AmbiguousTarget
+            destination = upstream_branch
+        elif remote == upstream_remote and upstream_branch != branch:
+            raise _AmbiguousTarget
+        # simple pushes to the current branch on a different (triangular) remote.
+    elif mode != "current":
+        raise _AmbiguousTarget
+    return remote, [(branch, destination)]
+
+
 def probe_push(root: str | Path, command: str,
                pushed: dict[str, str] | None = None) -> dict[str, Any] | None:
     """Evidence that a ``git push`` took effect, or None (still unknown).
@@ -107,18 +154,23 @@ def probe_push(root: str | Path, command: str,
     if found is None:
         return None
     remote, refs = found
-    if not refs:                                           # `git push`: current branch
-        branch = (_git(root, "symbolic-ref", "--quiet", "--short", "HEAD") or "").strip()
-        if not branch:
+    config = _git(root, "config", "--name-only", "--list")
+    if config is None:
+        return None
+    keys = [_config_key(key) for key in config.splitlines()]
+    if not refs:
+        try:
+            remote, refs = _default_target(root, keys, remote)
+        except _AmbiguousTarget:
             return None
-        refs = [(branch, branch)]
-        if remote is None:
-            remote = (_git(root, "config", "--get", f"branch.{branch}.remote")
-                      or "origin").strip()
-    remote = remote or "origin"
-    if not _SAFE.match(remote) or remote.startswith("-") or any(
+    if remote is None or not _SAFE.match(remote) or remote.startswith("-") or any(
             not _SAFE.match(r) or r.startswith("-") for pair in refs for r in pair):
         return None
+    # A remote with several URLs pushes to all of them, while ls-remote reads one.
+    if keys.count(_config_key(f"remote.{remote}.url")) > 1 or any(re.fullmatch(
+            r"url\..*\.pushinsteadof|remote\..*\.(?:pushurl|mirror|receivepack)|"
+            r"push\.(?:followtags|pushoption)", key, re.I) for key in keys):
+        return None                                       # fetch URL is not push proof
     evidence = []
     for src, dst in refs:
         local = (pushed or {}).get(src) or (_git(root, "rev-parse", "--verify", "--quiet",

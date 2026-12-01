@@ -557,6 +557,24 @@ The audit also found correctness gaps: NUL bytes, submodules, non-UTF-8 names, c
 - A probe never records that something did not happen. A remote that does not show the commit (lagging, a different commit since, offline) leaves the outcome unknown for a person (AGENTS.md invariant 5).
 - Arguments come from the recorded command, are validated (no option injection), and git runs without a shell.
 - Tags, deletions and mirrors are not probed.
+- Only a fixed allowlist of push flags that leave branch targets unchanged is probed.
+  Repository/configuration overrides (`git -C`, `git -c`, `--repo`), custom receive
+  programs, push options, dry runs and unknown flags remain unresolved without querying
+  a remote: ignoring them could prove a different repository or only part of an effect.
+- Shell wrappers, environment prefixes and compound commands are not probed either;
+  proving one embedded push cannot establish the outcome of the entire tool call.
+- Explicit remotes/refspecs are supported; bare `git push` and `git push <remote>` are
+  also supported when a single destination can be derived from current configuration.
+  Remote priority is explicit argument, `branch.<name>.pushRemote`, `remote.pushDefault`,
+  then `branch.<name>.remote`. `push.default=current` targets the current branch;
+  `upstream` requires one tracked branch on the same remote; `simple` (also the unset
+  default) requires matching branch names on the upstream remote, but targets the
+  current branch name when pushing to a different remote (triangular workflow).
+  Missing tracking under simple/upstream, multiple tracking refs, configured remote
+  push mappings, matching/nothing modes and configuration-read failures stay unknown.
+- Configured push URLs, multiple remote URLs, push-only URL rewrites (`pushInsteadOf`),
+  mirror/follow-tag behavior, receive programs and push options remain unknown. Ordinary
+  `insteadOf` rewrites are allowed because fetch and push resolve the same destination.
 
 **Rejected.** Probing by repeating the action (`git push --dry-run` contacts the remote with write intent), and inferring "not applied".
 
