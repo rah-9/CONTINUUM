@@ -39,6 +39,15 @@ def build_parser() -> argparse.ArgumentParser:
                    help="JSON trace log level on stderr (e.g. INFO for every event)")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("db-init", help="create the PostgreSQL schema")
+    dbp = sub.add_parser("db", help="a private local PostgreSQL for one person: no Docker, "
+                                    "no sudo, no password (used when CONTINUUM_DATABASE_URL "
+                                    "is unset)")
+    dbsub = dbp.add_subparsers(dest="db_cmd", required=True)
+    dbsub.add_parser("up", help="create (first time) and start it, with the schema")
+    dbsub.add_parser("status", help="where it is, whether it runs, its URL")
+    dbsub.add_parser("down", help="stop it (data kept)")
+    drm = dbsub.add_parser("remove", help="stop it and delete its data (plug out)")
+    drm.add_argument("--yes", action="store_true", help="really delete the data")
     sub.add_parser("doctor", help="check database, schema, tasks and model profiles")
     sub.add_parser("tasks", help="list pre-registered tasks")
     sub.add_parser("runs", help="list run ids")
@@ -245,6 +254,38 @@ def _quiet_driver_logs() -> None:
         logging.getLogger(name).setLevel(logging.CRITICAL)
 
 
+def _db(args: argparse.Namespace) -> int:
+    from continuum.interfaces import localdb
+
+    try:
+        match args.db_cmd:
+            case "up":
+                lay = localdb.up()
+                overridden = bool(os.environ.get("CONTINUUM_DATABASE_URL"))
+                if not overridden:
+                    Continuum().init_db()
+                _print({"ok": True, "database_url": lay.dsn, "path": str(lay.root),
+                        "schema": "skipped: CONTINUUM_DATABASE_URL points elsewhere"
+                                  if overridden else "ready",
+                        "next": "unset CONTINUUM_DATABASE_URL to use it" if overridden
+                                else "nothing: every continuum command now uses it"})
+            case "status":
+                _print(localdb.status())
+            case "down":
+                _print({"ok": True, "was_running": localdb.down()})
+            case "remove":
+                if not args.yes:
+                    _print({"error": "this deletes every session stored in the local "
+                                     "database; repeat with --yes", "code": "confirm"})
+                    return 2
+                removed = localdb.remove()
+                _print({"ok": True, "removed": str(removed) if removed else None})
+    except localdb.LocalDbError as exc:
+        _print({"error": str(exc), "code": "local_db"})
+        return 2
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     _quiet_driver_logs()
     try:
@@ -289,6 +330,8 @@ def _main(argv: list[str] | None = None) -> int:
             _print({"error": str(exc), "code": "setup_failed"})
             return 2
         return 0
+    if args.cmd == "db":                           # the private cluster itself
+        return _db(args)
     if args.cmd == "models":                       # files only, no database
         from continuum.coding import embed
 

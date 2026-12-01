@@ -24,23 +24,36 @@ spends money or calls a paid model.
 |---|---|---|
 | Python 3.12+ | `python3 --version` | https://www.python.org/downloads/ |
 | `uv` (or `pipx`) | `uv --version` | `curl -LsSf https://astral.sh/uv/install.sh \| sh` (Windows: `winget install astral-sh.uv`) |
-| PostgreSQL 14+ | `pg_isready` or `docker ps` | step 2 |
+| PostgreSQL 14+ (programs, or a server) | `pg_ctl --version`, `pg_isready` or `docker ps` | step 2 |
 | `git` | `git --version` | your package manager |
 
 ## 2. A database
 
 Continuum keeps everything in PostgreSQL. It is the only service; there is no Continuum
-server to run. If you have one, skip to step 3. Otherwise, with Docker:
+server to run. Pick one:
+
+**A. Simplest: a private database, nothing to configure.** Have PostgreSQL's programs
+installed (`brew install postgresql@16`, `sudo apt install postgresql`, `sudo dnf install
+postgresql-server`, or Postgres.app; you do not need to start or configure that server),
+then, after step 3, run once:
+
+```bash
+continuum db up
+```
+
+It creates a database owned by you under `~/.continuum/pg`: no Docker, no sudo, no
+password, no user to create and no network port (it listens only on a private socket).
+Every Continuum command and app then uses it automatically and starts it when needed.
+`continuum db status` shows it; `continuum db remove --yes` deletes it. Not for a database
+shared by several people.
+
+**B. Docker or an existing server.** If you already have PostgreSQL 14+, or prefer Docker:
 
 ```bash
 docker run -d --name continuum-pg --restart unless-stopped -p 5432:5432 \
   -e POSTGRES_USER=continuum -e POSTGRES_PASSWORD=continuum -e POSTGRES_DB=continuum \
   postgres:16
 ```
-
-Without Docker: install PostgreSQL 16 from your package manager (`brew install
-postgresql@16`, `sudo apt install postgresql`) and create a user and database named
-`continuum`.
 
 Then put the address in your shell profile (`~/.zshrc`, `~/.bashrc`; on Windows, the
 user environment variables) so every app sees it:
@@ -49,7 +62,8 @@ user environment variables) so every app sees it:
 export CONTINUUM_DATABASE_URL=postgresql://continuum:continuum@localhost:5432/continuum
 ```
 
-Tables are created automatically on first use.
+Tables are created automatically on first use. `CONTINUUM_DATABASE_URL`, when set,
+always wins over option A.
 
 ## 3. Install the command
 
@@ -131,7 +145,8 @@ repository. `continuum doctor` shows the mode and whether the key is set (never 
 | Symptom | Fix |
 |---|---|
 | `continuum: command not found` | `uv tool update-shell`, then open a new terminal |
-| doctor: `database` not ok | start PostgreSQL (`docker start continuum-pg`); check `CONTINUUM_DATABASE_URL` |
+| doctor: `database` not ok | `continuum db up` (option A); or start your server (`docker start continuum-pg`) and check `CONTINUUM_DATABASE_URL` |
+| `db up`: server programs not found | install them (step 2, option A) or set `CONTINUUM_PG_BIN` to their `bin` directory |
 | `/mcp` does not list `continuum` | restart the app; `claude mcp list`; the command must be on `PATH` for the app |
 | the brief is empty in a new chat | hooks are not installed: use the plugin or `continuum coding setup .` |
 | memory: `rate or daily limit reached` | a free tier's limit: the previous memory stays; it continues later |

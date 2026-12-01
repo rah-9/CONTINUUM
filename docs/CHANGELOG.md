@@ -4,6 +4,9 @@
 
 Memory without a model, and free models only by default (D-049).
 
+### Added (setup, D-055)
+- **`continuum db up | status | down | remove`:** a private PostgreSQL for one person, created with the installed server programs: no Docker, sudo, password or TCP port. When `CONTINUUM_DATABASE_URL` is unset it is used automatically and started on demand; `doctor` reports it as `local_db`. `remove --yes` deletes only the managed directory. INSTALL.md step 2 leads with it.
+
 ### Changed (budgets, D-054)
 - **The cost cap is always enforceable.** A model profile without a price (and whose adapter does not report cost) is no longer deployable (`unpriced_profile`); set the price in `config/models.yaml`, `0` for a free model. A successful call that returns unknown cost or tokens stops the run with `budget_unenforceable` instead of spending blind. Failed provider calls are unchanged (flagged unknown, fallback still works). `CapabilityProfile.reports_cost` is new (the fake adapter sets it).
 

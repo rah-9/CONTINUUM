@@ -620,4 +620,21 @@ The audit also found correctness gaps: NUL bytes, submodules, non-UTF-8 names, c
 
 ---
 
+## D-055 — Zero-configuration local database: `continuum db up`
+
+**Context.** PostgreSQL is the only backend (D-001) and the largest setup step: Docker, or a package install plus a role, a password, a database and an environment variable that every app must see. The person asked for setup that is easy to plug in and out.
+
+**Decision.**
+- `continuum db up` creates a cluster owned by the user under `<CONTINUUM_HOME>/pg` with the installed `initdb`/`pg_ctl` (PATH, Debian/RHEL/Homebrew/Postgres.app locations, or `CONTINUUM_PG_BIN`; 14+), creates the database and schema. ~1.3 s on a laptop-class CPU.
+- **Private by construction:** `listen_addresses = ''` (no TCP, no port clash), one Unix socket in a 0700 directory, `pg_hba` allows only local socket logins. Socket paths beyond the OS limit (103-107 bytes) use `$XDG_RUNTIME_DIR` or `/tmp/continuum-pg-<uid>-<hash>`, created 0700 and refused if it is not a directory owned by the user (a planted symlink); the choice is recorded so the URL is stable.
+- **Used without configuration:** with `CONTINUUM_DATABASE_URL` unset and the cluster present, `Settings` uses its URL; the SDK starts it on demand (a socket-file check when it runs; silent on failure, since hooks must never print into a chat; `doctor` reports `local_db`). An explicit URL always wins.
+- **Plug out:** `continuum db down` stops it; `continuum db remove --yes` deletes only a directory carrying the `.continuum-managed` marker, and the external socket directory.
+- Small footprint: `shared_buffers = 32MB`, `max_connections = 40`.
+
+**Rejected.** An embedded or file database (would replace D-001 and its locking, RLS and trigger guarantees). Downloading PostgreSQL binaries (network, platform matrix, supply chain). Managing Docker (a daemon and root-equivalent access). TCP on a random port (exposes a trust-auth server to every local user).
+
+**Limit.** One person per cluster; R15 role isolation needs a regular server. PostgreSQL refuses to run as root.
+
+---
+
 _Continuum is proprietary and confidential. © 2026 the Continuum copyright holder. All rights reserved. See [LICENSE](../LICENSE)._
