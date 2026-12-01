@@ -77,8 +77,7 @@ Without an embedding model, the memory is one of these two:
   with its source `[#N]`, so nothing is invented. Works in any language (Latin,
   Devanagari, Arabic and CJK text). Offline, free, deterministic, under 0.2 s. In the
   brief it covers the work only, since the user's words already have their own section.
-- **Working memory, written by a model**: a free OpenRouter model when
-  `OPENROUTER_API_KEY` is set, or any local or OpenAI-compatible model. Paid models are
+- **Working memory, written by a model**: an explicitly selected free OpenRouter model, or a local or OpenAI-compatible model. Paid models are
   refused by default. Each part of the history is sent with its key facts (picked by the
   digest) so exact values are not missed. It retries, falls back to other free models,
   rejects a broken or shrunken answer (keeping the previous memory), and restores any
@@ -333,7 +332,7 @@ The 22 MCP tools are:
 | `CONTINUUM_DB_TIMEOUT_SECONDS` | `10` | how long a command waits for the database |
 | `CONTINUUM_OWNER_ID` | `ctl-<host>-<pid>-<random>` | lease identity; must be unique per process if set |
 | `CONTINUUM_HOOKS` | on | `off` disables app hooks (capture, session-start brief, refusals) |
-| `CONTINUUM_MEMORY_MODEL` | a free OpenRouter model if `OPENROUTER_API_KEY` is set, else `digest` | the session's memory: `digest` (no model), `openrouter:<model>` (only `:free` models unless `CONTINUUM_MEMORY_ALLOW_PAID=1`), `openai-compatible:<model>`, `<provider>/<model>` via LiteLLM, `claude-cli:<model>`, or `off` |
+| `CONTINUUM_MEMORY_MODEL` | `digest` (offline, even with API keys set) | the session's memory: `digest` (no model), `openrouter:<model>` (only `:free` models unless `CONTINUUM_MEMORY_ALLOW_PAID=1`), `openai-compatible:<model>`, `<provider>/<model>` via LiteLLM, `claude-cli:<model>`, or `off` |
 | `CONTINUUM_EMBED_MODEL` | `auto` (the first downloaded default model) | the embedding model that organises the memory by meaning: `model2vec:minishlab/potion-base-8M` (default), `sentence-transformers/all-MiniLM-L6-v2`, or `off`; download once with `continuum models pull` |
 | `CONTINUUM_MEMORY_API_BASE` | unset | the server for `openai-compatible:` (a local llama.cpp, vLLM, LM Studio or Ollama) |
 
