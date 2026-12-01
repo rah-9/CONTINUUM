@@ -603,6 +603,31 @@ The audit also found correctness gaps: NUL bytes, submodules, non-UTF-8 names, c
 
 **Measured** (real session, Nov 2-17, 283k characters into 16,000; 24 known-answer questions written after the cut; a free OpenRouter model answers; two runs): topic memory with potion-base-8M **12/24, 12/24**; with MiniLM 9/24, 11/24; lexical digest 9/24, 10/24; the last 16,000 characters 2/24. Benchmark of 13 fact kinds, held out: 99.9% / 80.6% at 16k / 8k (lexical 100% / 82.5%): the topic memory keeps nearly the same facts and a reader understands it better.
 
+
+## D-052 — Reversible project setup without a running service
+
+**Context.** `coding setup` wires four apps plus managed project instructions. Removing
+only the installed binary leaves hooks calling a missing command. A malformed last
+config also previously failed setup after earlier files had already changed.
+
+**Decision.**
+- `continuum coding teardown [REPO] [--dry-run]` disconnects project wiring without a
+  database or model. `coding setup` reconnects it. Neither touches user-level files,
+  registered checks, journal/spool data, model downloads or PostgreSQL history.
+- Both operations first read and validate every affected file: JSON objects and hook
+  structures, exactly paired managed markers, and repository-contained paths. Validation
+  failure writes nothing. Dry runs return the same file status plan without writes.
+  This is validation preflight, not a multi-file transaction against disk failures or
+  concurrent editors; stop and correct filesystem errors before rerunning.
+- Teardown removes the managed Markdown blocks and exact generated hook handler/MCP
+  server definitions. Unrelated handlers inside the same group, other configuration,
+  manual imports and customized Continuum entries remain. No substring command match
+  establishes ownership. Generated-only empty files can be removed; directories remain.
+- Custom project entries, separately installed plugins and manually configured
+  user-level MCP servers require separate review/removal before uninstalling the binary.
+  This intentionally avoids guessing ownership of a customized server or hook.
+- No new dependencies, MCP tools or runtime state transitions are introduced.
+
 ---
 
 _Continuum is proprietary and confidential. © 2026 the Continuum copyright holder. All rights reserved. See [LICENSE](../LICENSE)._
