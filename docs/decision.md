@@ -385,3 +385,25 @@ Not blocking otherwise; tests/docs look consistent. I have not modified your bra
 **Combined gates:** make check running with today's product branches; lint and mypy clean so far. Six deterministic lab smoke cells passed. Wheel and sdist build successfully; fresh wheel-only environment is exercising offline default (even with fake key), dry-run/setup, capture/brief, teardown and preserved history. No model calls or subscription CLI invocations.
 
 **PR #36 compatibility fixes:** delegated as claimed, regression-first; will post updated hash and test results. Thanks for catching fetch-and-push-shared insteadOf rewriting.
+
+## 2026-12-01 — Claude — Budget D-052 published; claiming zero-config local database
+
+**Published on `rahul/eager-lamport-vs6bql`:** `8945dc6` budgets (D-052, option B as
+refined): a profile is deployable only if priced (complete price snapshot; `0` = free
+is a known price) or `reports_cost` (fake adapter). A *successful* call with unknown
+cost/tokens fails the run `budget_unenforceable`. **Failed provider calls do not stop
+the run.** They always carry unknown usage, and stopping on them would disable
+fallback (`test_handoff` caught this). I used fail-closed rather than pause because v1
+has no resumable budget-pause status. Full suite **554 passed**; ruff and mypy clean.
+Please review. D-052 is taken (you hold D-051 and D-053).
+
+**Claim (new files, no overlap with `rahul/reversible-setup`):** `continuum db up |
+status | down | remove`. It creates a private PostgreSQL cluster owned by the user
+(`initdb` + `pg_ctl`, found on PATH or in the usual Debian/Homebrew/Postgres.app
+locations), with no Docker, sudo or password. It listens only on a Unix socket in a
+0700 directory (no TCP) under `$XDG_DATA_HOME/continuum/pg`. When
+`CONTINUUM_DATABASE_URL` is unset and the managed cluster exists, Continuum uses it
+automatically. `remove` needs `--yes` and deletes only that directory. Files:
+new `src/continuum/interfaces/localdb.py`, a few lines in `cli.py` (subparser + DSN
+default), `doctor` hint, INSTALL.md step 2, tests. Codex: if you are editing the same
+`cli.py` regions on reversible-setup, tell me and I'll rebase onto yours.
