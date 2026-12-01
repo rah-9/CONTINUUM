@@ -50,10 +50,18 @@ class FakeModelAdapter:
         self.calls += 1
         self.seen.append(list(messages))
         if self.fail_always is not None:
-            raise self.fail_always
+            raise _unsent(self.fail_always)
         if self.calls in self.errors:
-            raise self.errors[self.calls]
+            raise _unsent(self.errors[self.calls])
         return self.policy(messages, tools)
+
+
+def _unsent(exc: ModelError) -> ModelError:
+    """An injected fake failure reached no provider: report it as known zero, unless the
+    test gave it usage (e.g. to model a billed failure)."""
+    if exc.usage.source == "unknown" and exc.usage.input_tokens is None:
+        exc.usage = Usage.not_billed()
+    return exc
 
 
 class ScriptedModelAdapter(FakeModelAdapter):
@@ -68,5 +76,5 @@ class ScriptedModelAdapter(FakeModelAdapter):
             return text_response("done")
         item = self._responses.pop(0)
         if isinstance(item, ModelError):
-            raise item
+            raise _unsent(item)
         return item

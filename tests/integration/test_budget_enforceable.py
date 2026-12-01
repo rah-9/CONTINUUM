@@ -102,16 +102,78 @@ def test_successful_call_with_unknown_cost_stops_the_run(make_lab):
     assert lab.adapters["A"].calls == 1  # stopped after the first blind call
 
 
-def test_failed_provider_calls_with_unknown_usage_still_hand_off(make_lab):
+def test_unbilled_provider_rejections_still_hand_off(make_lab):
     from continuum.models.base import ModelError
     from continuum_lab.harness import ModelFaults
 
     faults = ModelFaults(fail_always={"A": ModelError("provider_unavailable")})
     lab = make_lab("csv_normalize_categories", model_faults=faults)
     result = lab.runtime.start(lab.definition.spec)
-    assert result.status == RunStatus.COMPLETED
+    assert result.status == RunStatus.COMPLETED  # fallback still works
     with lab.store.read() as q:
-        assert q.usage(result.run_id).has_unpriced_usage  # flagged, never zero
+        usage = q.usage(result.run_id)
+    assert usage.model_calls == lab.adapters["A"].calls + lab.adapters["B"].calls
+    assert not usage.has_unpriced_usage  # known zero, still counted as calls
+
+
+class _BilledTimeout:
+    """A provider call that timed out after it may have been billed: usage unknown."""
+
+    def __init__(self, inner):
+        self.inner, self.calls = inner, 0
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+    async def complete(self, **kw):
+        from continuum.models.base import ModelError, Usage
+
+        self.calls += 1
+        raise ModelError("timeout", "read timed out", usage=Usage())
+
+
+def test_failed_call_that_may_have_been_billed_stops_the_run(make_lab):
+    lab = make_lab("csv_normalize_categories")
+    ep = lab.router.get("A")
+    blind = _BilledTimeout(ep.adapter)
+    lab.router._endpoints["A"] = ModelEndpoint(profile=ep.profile, adapter=blind)
+    result = lab.runtime.start(lab.definition.spec)
+    assert result.status == RunStatus.FAILED
+    assert result.failure_code == "budget_unenforceable"
+    assert blind.calls == 1  # no same-provider retry and no fallback while blind
+    assert lab.adapters["B"].calls == 0
+    with lab.store.read() as q:
+        assert q.usage(result.run_id).has_unpriced_usage  # the failure stays visible
+
+
+def test_billed_failure_with_reported_usage_is_priced_and_continues(make_lab):
+    """A malformed answer still carries the provider's token counts: it is priced and
+    the run goes on (the usage is not thrown away with the unusable content)."""
+    from continuum.models.base import ModelError, Usage
+    from continuum_lab.harness import ModelFaults
+
+    billed = ModelError("invalid_tool_output", "tool arguments are not JSON",
+                        usage=Usage(input_tokens=100, output_tokens=20, source="reported"))
+    lab = make_lab("csv_normalize_categories",
+                   model_faults=ModelFaults(errors={"A": {1: billed}}))
+    for alias in ("A", "B", "C"):
+        _reprofile(lab, alias, price=Price(input_per_million_usd=Decimal(1),
+                                           output_per_million_usd=Decimal(5)))
+    result = lab.runtime.start(lab.definition.spec)
+    assert result.status == RunStatus.COMPLETED
+    [failed] = _events(lab, result.run_id, "ModelCallFailed")
+    assert failed.payload["usage"]["cost_usd"] is not None
+
+
+def test_negative_prices_are_rejected():
+    import pytest
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        Price(input_per_million_usd=Decimal(-1), output_per_million_usd=Decimal(1))
+    with pytest.raises(ValidationError):
+        Price(input_per_million_usd=Decimal(1), output_per_million_usd=Decimal("-0.01"))
+    assert FREE.input_per_million_usd == 0  # zero (free) stays valid
 
 
 def test_fake_profile_declares_it_reports_cost():

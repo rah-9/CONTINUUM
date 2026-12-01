@@ -32,7 +32,13 @@ class Usage(BaseModel):
     input_tokens: int | None = Field(default=None, ge=0)
     output_tokens: int | None = Field(default=None, ge=0)
     cost_usd: str | None = None          # Decimal encoded as text
-    source: Literal["reported", "estimated", "unknown"] = "unknown"
+    # not_billed: the provider rejected the request before generating anything (rate
+    # limit, bad request, overload): known zero, not an unknown (D-054).
+    source: Literal["reported", "estimated", "unknown", "not_billed"] = "unknown"
+
+    @classmethod
+    def not_billed(cls) -> Usage:
+        return cls(input_tokens=0, output_tokens=0, cost_usd="0", source="not_billed")
 
     @model_validator(mode="after")
     def _cost(self) -> Usage:
@@ -80,8 +86,9 @@ class ModelAdapter(Protocol):
 
 class Price(BaseModel):
     model_config = ConfigDict(frozen=True)
-    input_per_million_usd: Decimal | None = None
-    output_per_million_usd: Decimal | None = None
+    # Never negative: a negative price would subtract from the spend the cap counts.
+    input_per_million_usd: Decimal | None = Field(default=None, ge=0)
+    output_per_million_usd: Decimal | None = Field(default=None, ge=0)
     as_of: str | None = None
 
 

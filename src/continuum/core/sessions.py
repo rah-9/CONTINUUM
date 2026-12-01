@@ -261,6 +261,24 @@ class ModelSessions:
 
     # ---- calls ------------------------------------------------------------------------------
 
+    def _stop_if_blind(self, ctx: RunContext, session: Session, usage: Usage) -> None:
+        """Fail the run if this call's cost or tokens are unknown: that cap can no longer
+        be enforced, so stop rather than keep spending blind (R9, D-054)."""
+        blind = ("max_cost_usd" if usage.cost_usd is None else "max_tokens"
+                 if usage.input_tokens is None or usage.output_tokens is None else None)
+        if blind is None:
+            return
+        b = ctx.spec.budgets
+        limit = b.max_cost_usd if blind == "max_cost_usd" else b.max_tokens
+        self.journal.append_events(ctx, [
+            make_event(BudgetExceeded(budget=blind, limit=str(limit), observed="unknown"),
+                       actor="runtime"),
+            make_event(RunFailed(
+                failure_code="budget_unenforceable",
+                reason=f"model {session.endpoint.profile.model_id} returned no usage to "
+                       f"count; {blind} cannot be enforced"), actor="runtime")])
+        raise RunStopped
+
     def call(self, ctx: RunContext, session: Session) -> ModelResponse | None:
         """One model turn with bounded same-provider retry. None means: hand off."""
         policy = ctx.spec.model_policy
@@ -283,11 +301,15 @@ class ModelSessions:
                 if not isinstance(response, ModelResponse):
                     raise ModelError("invalid_tool_output", "adapter returned non-response")
             except ModelError as exc:
+                failed_usage = estimate_cost(session.endpoint.profile, exc.usage)
                 self.journal.append(ctx, ModelCallFailed(
                     session_id=session.session_id, call_no=session.call_no,
                     error_category=exc.category, message=self.redactor.text(str(exc))[:500],
-                    usage=usage_payload(estimate_cost(session.endpoint.profile, exc.usage))))
+                    usage=usage_payload(failed_usage)))
                 self.last_error = exc.category
+                # A failure that may have been billed, with unknown cost, is as blind as
+                # an unpriced success: no further call (D-054).
+                self._stop_if_blind(ctx, session, failed_usage)
                 if exc.category == "invalid_tool_output":
                     session.invalid_outputs += 1
                     if session.invalid_outputs < self.settings.invalid_output_handoff_threshold:
@@ -313,20 +335,5 @@ class ModelSessions:
                 proposal_count=len(response.message.tool_proposals),
                 usage=usage_payload(usage)))
             session.messages.append(response.message)
-            blind = ("max_cost_usd" if usage.cost_usd is None else "max_tokens"
-                     if usage.input_tokens is None or usage.output_tokens is None else None)
-            if blind is not None:
-                # A successful call whose cost or tokens are unknown: that cap can no
-                # longer be enforced, so stop rather than keep spending blind (R9, D-054).
-                b = ctx.spec.budgets
-                limit = b.max_cost_usd if blind == "max_cost_usd" else b.max_tokens
-                self.journal.append_events(ctx, [
-                    make_event(BudgetExceeded(budget=blind, limit=str(limit),
-                                              observed="unknown"), actor="runtime"),
-                    make_event(RunFailed(
-                        failure_code="budget_unenforceable",
-                        reason=f"model {session.endpoint.profile.model_id} returned no "
-                               f"usage to count; {blind} cannot be enforced"),
-                        actor="runtime")])
-                raise RunStopped
+            self._stop_if_blind(ctx, session, usage)
             return response

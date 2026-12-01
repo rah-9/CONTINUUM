@@ -691,12 +691,13 @@ session is erased. The digest is current and available without an API key or net
 
 **Decision.**
 - **Up front:** a profile is deployable only if every successful call's cost can be known: a complete price snapshot (an explicit `0` is a known price, so free models work) or an adapter that reports cost itself (`reports_cost`, set by the fake adapter). Otherwise it is skipped like any unsupported capability (`unpriced_profile`); with none left the run fails `models_exhausted` before any call.
-- **Mid-run:** a *successful* call that still returns unknown cost (or unknown tokens) appends `BudgetExceeded(observed="unknown")` and fails the run `budget_unenforceable` after that one call.
-- **Failed provider calls** (rate limits, outages, timeouts) keep their usage flagged unknown and do not stop the run: providers usually do not bill them, and stopping would disable fallback.
+- **Mid-run:** any call, successful or failed, whose cost (or tokens) is still unknown appends `BudgetExceeded(observed="unknown")` and fails the run `budget_unenforceable` after that one call: no retry and no fallback while blind.
+- **Failures are classified, never guessed** (review by Codex): a provider rejection returned before any generation (rate limit, overload `503`, bad request, context overflow, auth, unknown model) is known zero, `source = "not_billed"`. Timeouts, dropped connections and `500`s may have been billed: unknown. A response that arrived but cannot be used (malformed tool arguments, empty choices) keeps the usage the provider reported, so it is priced, not lost. Fake adapters report their injected failures as not billed (they reach no provider). This keeps fallback working for ordinary outages.
+- **Prices are never negative** (`Price` fields `>= 0`; `0` = free stays valid): a negative price would subtract from the counted spend.
 
-**Rejected.** Pausing instead of failing: v1 has no budget-pause run status and no way to raise a budget on a run, so a pause could never be resumed. Counting unknown cost as a guess: invents numbers (docs/01 §5). Keeping the cap on known cost only: unenforceable spending.
+**Rejected.** Letting failed calls with unknown usage continue (first version): a billed malformed answer could then be retried and fall back blind. Pausing instead of failing: v1 has no budget-pause run status and no way to raise a budget on a run, so a pause could never be resumed. Counting unknown cost as a guess: invents numbers (docs/01 §5). Keeping the cap on known cost only: unenforceable spending.
 
-**Limit.** One blind successful call per run can still be spent before the stop; a timeout that the provider did bill stays unknown.
+**Limit.** One blind call per run can still be spent before the stop; an operator who knows a timed-out call was not billed has no way yet to record that and resume.
 
 ---
 

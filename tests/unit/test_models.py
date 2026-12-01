@@ -97,3 +97,50 @@ def test_cost_is_estimated_from_profile_price_never_invented():
 def test_litellm_token_counter_falls_back_to_estimate():
     adapter = LiteLLMAdapter("no-such-provider/model")
     assert adapter.count_tokens("x" * 400) >= 1
+
+
+# ---- usage on failures (D-054) ----------------------------------------------------------
+
+def _billed_raw_with_bad_tool_args():
+    call = SimpleNamespace(id="c1", function=SimpleNamespace(name="t", arguments="{not json"))
+    msg = SimpleNamespace(content=None, tool_calls=[call])
+    return SimpleNamespace(choices=[SimpleNamespace(message=msg, finish_reason="tool_calls")],
+                           usage=SimpleNamespace(prompt_tokens=120, completion_tokens=30))
+
+
+def test_malformed_response_keeps_the_provider_reported_usage():
+    with pytest.raises(ModelError) as info:
+        LiteLLMAdapter("ollama/llama3")._normalize(_billed_raw_with_bad_tool_args())
+    assert info.value.category == "invalid_tool_output"
+    assert info.value.usage.input_tokens == 120 and info.value.usage.output_tokens == 30
+
+
+def test_shape_error_keeps_usage_too():
+    raw = SimpleNamespace(choices=[], usage=SimpleNamespace(prompt_tokens=7,
+                                                            completion_tokens=0))
+    with pytest.raises(ModelError) as info:
+        LiteLLMAdapter("ollama/llama3")._normalize(raw)
+    assert info.value.usage.input_tokens == 7
+
+
+@pytest.mark.parametrize(("name", "billed_unknown"), [
+    ("RateLimitError", False), ("ServiceUnavailableError", False),
+    ("BadRequestError", False), ("ContextWindowExceededError", False),
+    ("Timeout", True), ("APIConnectionError", True), ("InternalServerError", True),
+])
+def test_rejections_before_generation_are_known_zero(name, billed_unknown):
+    from continuum.models.litellm_adapter import _failure_usage
+
+    usage = _failure_usage(type(name, (Exception,), {})())
+    if billed_unknown:
+        assert usage.source == "unknown" and usage.cost_usd is None
+    else:
+        assert usage == Usage.not_billed()
+
+
+def test_fake_injected_errors_are_not_billed_unless_given_usage():
+    from continuum.models.fake import _unsent
+
+    assert _unsent(ModelError("provider_unavailable")).usage.source == "not_billed"
+    given = Usage(input_tokens=5, output_tokens=1, source="reported")
+    assert _unsent(ModelError("invalid_tool_output", usage=given)).usage == given

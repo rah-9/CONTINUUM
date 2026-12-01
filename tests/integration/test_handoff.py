@@ -33,7 +33,9 @@ def test_persistent_failure_hands_off_with_packet_and_preserves_budget(make_lab)
         usage = q.usage(result.run_id)
     # Failed provider calls (1 + 2 retries) still count against the aggregate budget.
     assert usage.model_calls == lab.adapters["A"].calls + lab.adapters["B"].calls
-    assert usage.has_unpriced_usage  # failed calls had unknown usage: never zero
+    # The injected outage reached no provider: its calls are known zero ("not_billed"),
+    # not unknown. A failure that may have been billed stops the run instead (D-054).
+    assert not usage.has_unpriced_usage
 
 
 def test_replacement_model_repeating_confirmed_operation_is_deduped(make_lab):
