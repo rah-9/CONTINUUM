@@ -628,6 +628,24 @@ config also previously failed setup after earlier files had already changed.
   This intentionally avoids guessing ownership of a customized server or hook.
 - No new dependencies, MCP tools or runtime state transitions are introduced.
 
+## D-051 — Offline memory by default; model calls require explicit selection
+
+**Context.** The owner prefers economical local memory without an LLM. A provider key
+may exist for unrelated work; its presence must not silently send session content to a
+remote model. This supersedes D-049's automatic OpenRouter selection when a key exists.
+
+**Decision.** Unset or blank `CONTINUUM_MEMORY_MODEL` always selects the deterministic
+local digest; downloaded local embedding models continue to organize it offline. Keys
+and installed Claude/Codex tools never opt a session into model calls. Users may opt in
+with `CONTINUUM_MEMORY_MODEL=openrouter:` (the built-in free model and free fallbacks),
+an explicit `openrouter:<model>:free`, or another explicit supported backend. Merely
+selecting a backend does not call it during configuration/doctor inspection. Paid
+OpenRouter models remain refused without a separate explicit paid-model opt-in.
+
+**Compatibility.** Existing users relying on key-driven selection must explicitly set
+the memory model to retain model-written updates. No journal, prior model memory or
+session is erased. The digest is current and available without an API key or network.
+
 ---
 
 _Continuum is proprietary and confidential. © 2026 the Continuum copyright holder. All rights reserved. See [LICENSE](../LICENSE)._

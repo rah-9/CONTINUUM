@@ -43,6 +43,9 @@ Memory without a model, and free models only by default (D-049).
 - The digest could exceed its budget by its headings and cut the newest lines; every line and heading is now counted exactly.
 
 ### Changed
+- Memory now defaults to the local digest even when provider keys are set (D-051).
+  Set `CONTINUUM_MEMORY_MODEL=openrouter:` to explicitly opt into the built-in free
+  model and its free fallbacks; existing explicit model choices still work.
 - The default memory is the digest, or a free OpenRouter model when `OPENROUTER_API_KEY` is set. Claude Code's command is used only when chosen (`claude-cli:<model>`).
 - The model memory grows while it reads a backlog and is tightened once at the end; updates wait for about 3,000 new characters.
 

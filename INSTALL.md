@@ -16,7 +16,7 @@ spends money or calls a paid model.
 - hooks that journal what you ask and what the agent does (Claude Code, Codex, Gemini
   CLI, Cursor), so the memory exists even if the agent never writes notes
 - the session memory: Continuum's own digest (no model, offline, free) by default, or a
-  free model when you give it an OpenRouter key
+  free model when you explicitly select it and supply an OpenRouter key
 
 ## 1. Requirements
 
@@ -109,9 +109,9 @@ leaves your machine, nothing to pay. To have a model write the memory instead:
 
 | Choice | Setting (environment) | Cost |
 |---|---|---|
-| free OpenRouter models | `OPENROUTER_API_KEY=...` | free (`:free` models only; paid ones are refused unless `CONTINUUM_MEMORY_ALLOW_PAID=1`) |
+| free OpenRouter models | `CONTINUUM_MEMORY_MODEL=openrouter:` and `OPENROUTER_API_KEY=...` | free (`:free` models only; paid ones are refused unless `CONTINUUM_MEMORY_ALLOW_PAID=1`) |
 | a local model server (llama.cpp, LM Studio, Ollama, vLLM) | `CONTINUUM_MEMORY_MODEL=openai-compatible:<model>` and `CONTINUUM_MEMORY_API_BASE=http://localhost:8080/v1` | free, offline |
-| no model | `CONTINUUM_MEMORY_MODEL=digest` (the default without a key) | free, offline |
+| no model | `CONTINUUM_MEMORY_MODEL=digest` (the default, even with keys) | free, offline |
 
 **Recommended: memory organised by meaning.** A small local embedding model (not a
 language model: it writes nothing, runs on your CPU, costs nothing) lets the memory
