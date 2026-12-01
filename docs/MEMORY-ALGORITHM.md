@@ -225,8 +225,10 @@ drainer (one at a time, an OS file lock; deletes a spooled file only after its t
     repository/configuration overrides, custom receive programs, push options, dry runs
     and unknown flags are not probed: ignored options could change the effect or target
     shell wrappers, environment prefixes and compound commands also remain unknown
-    explicit remote/refspecs are required; push URL/multiple-URL/rewrite/extra-effect configuration
-    and a failed configuration inspection leave the call unknown too
+    explicit remote/refspecs, or safely derived current/simple/upstream defaults, are supported
+    remote mappings, ambiguous tracking, push URL/multiple-URL/pushInsteadOf/extra-effect
+    configuration and a failed configuration inspection leave the call unknown too
+    ordinary insteadOf URL rewrites are safe because both push and fetch use them
 transcript (turn end, catch-up): transcript.activity reads tool_use/tool_result (Claude Code,
   sidechains with their agent id), function_call/exec_command_end/patch_apply_end (Codex),
   functionCall/functionResponse (Gemini) -> the same records, so the live hooks and the
