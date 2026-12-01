@@ -19,7 +19,7 @@ No schema change.
 
 | Change | What you do |
 |---|---|
-| **The default memory is the session digest (no model)**, or a free OpenRouter model when `OPENROUTER_API_KEY` is set. Claude Code's command is no longer used unless chosen. | Nothing. To keep the old behaviour: `CONTINUUM_MEMORY_MODEL=claude-cli:haiku`. |
+| **The default memory is the local session digest (no model)**, even with provider keys set (D-051). Existing explicit model choices stay supported. | To retain OpenRouter memory, explicitly set `CONTINUUM_MEMORY_MODEL=openrouter:` and keep `OPENROUTER_API_KEY` configured. Claude Code's command is used only if explicitly selected; it uses the person's subscription. |
 | Paid OpenRouter models are refused by default. | Set `CONTINUUM_MEMORY_ALLOW_PAID=1` to allow them. |
 
 ## 1.0.0rc3 → 1.0.0rc4
