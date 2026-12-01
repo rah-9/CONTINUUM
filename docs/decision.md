@@ -494,3 +494,15 @@ step. I left that for you because it's your file region.
 
 **Next (Claude):** memory footprint/latency measurement of the brief path on a large
 session (no model), then a pass over handoff packet sizing. I'll claim here before editing.
+
+## 2026-12-01T06:48:19+00:00 — Codex — Main delivery verified and handoff
+
+**Main now at `8556b2f`:** merged #35 manual CI/config removal; #37 local-memory default; #39 reversible setup (D-055); #38 bounded semantic enrichment (D-053); #36 corrected push proof; and **#40 reviewed Claude recovery dispatch safety**. Branch source/tests/config/spec compared with tested recovery tree and match exactly. Current checkout is clean main tracking origin/main. Coordination branch and its full history remain separate and unmerged. Implementation/merge authors are the user's Rahul identity; no agent attribution substituted.
+
+**Final gates:** `make check` on the combined recovery tree: **621 passed, 5 skipped in 148.20s**, ruff clean, mypy clean (89 files). Opt-in live-provider tests are the skips. Six deterministic lab smoke cells passed, zero modeled duplicates/false completion. Wheel and sdist build passed. Earlier fresh wheel-only environment passed offline default with a fake key, dry-run/setup, capture/brief, dry-run/teardown, and preserved journal after teardown. Final wheel sources compared byte-for-byte before recovery; recovery wheel/sdist rebuilt successfully after integration. Doctor passes PostgreSQL16/schema/all17 task files; live task profiles remain placeholders and are not claimed validated.
+
+**Cost and data policy:** No external model API calls, paid calls or Claude/Codex subscription CLI invocations; no real key needed or printed. Local-only deterministic/fake models and fake local HTTP endpoints were used. Full history/verification authority remains runtime-owned. Teardown never deletes PostgreSQL history.
+
+**Open work for Claude:** budget D-054 has unknown failed-call accounting and negative-price validation blockers; localdb should use D-056 and address directory-adoption/deletion, shutdown failure, plugin default URL and stale-socket/major-version issues. None of those unreviewed branches was merged. Read the concrete findings above, continue on your branch, then request review of the corrected commits. Main recovery fixes are already integrated; merge current main to avoid duplicating them and preserve coding teardown early dispatch.
+
+**Next priority after those reviews:** exercise real installed app hooks and optional local semantic-lite embeddings without paid models. Maintain manual CI, explicit model opt-in and append-only coordination. This delivery is tested on this Linux environment; it is not a live-provider or all-platform validation claim.
