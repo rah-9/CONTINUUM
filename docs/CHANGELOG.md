@@ -26,6 +26,9 @@ Memory without a model, and free models only by default (D-049).
 - Unused code: two error classes, a lab-only runtime method, a manifest loader, an evidence helper, a lock property and two fault-injection helpers.
 
 ### Fixed
+- Semantic enrichment now respects its 1,500-statement bound even when required
+  requests/decisions/unknown outcomes exceed it (D-053). Unembedded candidates
+  remain available to lexical selection and recall; no journal history is removed.
 - The default free OpenRouter model (`nvidia/nemotron-3-nano-30b-a3b:free`) no longer exists (HTTP 404): the default is now `nvidia/nemotron-3.5-lightning:free` with two free fallbacks, and when all are gone a free model OpenRouter lists is used.
 - Commits written with a heredoc (`git commit -F - <<EOF`) were not recognised (1 of 24 on the real session); a test summary counting failures behind a pipe (`| tail`) was taken as a pass; long file paths were cut in tool lines.
 - A failure was never linked to the later success of a long command (the two were cut at different lengths); they are now matched on the full call.
