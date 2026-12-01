@@ -11,6 +11,7 @@ from continuum.core.clock import SystemClock
 from continuum.core.ids import RandomIds
 from continuum.core.runtime import Decision, RunResult, Runtime, RuntimeConfig
 from continuum.core.store import Store
+from continuum.interfaces import localdb
 from continuum.interfaces.registry import TaskBinding, TaskRegistry, load_live_router
 from continuum.interfaces.settings import Settings
 from continuum.models.base import ModelRouter
@@ -22,6 +23,8 @@ class Continuum:
     def __init__(self, settings: Settings | None = None, *, store: Store | None = None,
                  registry: TaskRegistry | None = None) -> None:
         self.settings = settings or Settings()
+        if store is None:  # the private `continuum db up` cluster starts on demand
+            localdb.ensure_running(self.settings.database_url, self.settings.home)
         self.clock = SystemClock()
         self.ids = RandomIds()
         self.store = store or Store(self.settings.database_url, schema=self.settings.db_schema,
@@ -104,7 +107,9 @@ class Continuum:
         except Exception as exc:  # report, never raise: doctor must always answer
             checks["database"] = {
                 "ok": False, "error": type(exc).__name__, "detail": str(exc)[:300],
-                "hint": "start PostgreSQL 14+ and point CONTINUUM_DATABASE_URL at it, e.g. "
+                "hint": "simplest: `continuum db up` (a private local PostgreSQL, no Docker "
+                        "or password); or start PostgreSQL 14+ and point "
+                        "CONTINUUM_DATABASE_URL at it, e.g. "
                         "`docker run -d --name continuum-pg -p 5432:5432 -e POSTGRES_USER="
                         "continuum -e POSTGRES_PASSWORD=continuum -e POSTGRES_DB=continuum "
                         "postgres:16` (see INSTALL.md)"}
@@ -118,6 +123,8 @@ class Continuum:
                                     "error": type(exc).__name__}
         else:
             checks["schema"] = {"ok": False, "skipped": "the database is unreachable"}
+        if localdb.layout(self.settings.home).exists:
+            checks["local_db"] = localdb.status(self.settings.home)
         checks["memory"] = _memory_status()
         tasks = self.registry.task_ids()
         # No pre-registered tasks is a valid install (coding continuity needs none);

@@ -91,6 +91,18 @@ def _to_provider(messages: list[Message], names: ToolNames) -> list[dict[str, An
     return out
 
 
+# Provider rejections returned before any generation: documented as not billed. Others
+# (timeouts, dropped connections, 500s mid-generation) may have been billed: unknown.
+_NOT_BILLED = frozenset({"RateLimitError", "ServiceUnavailableError",
+                         "ContextWindowExceededError", "BadRequestError",
+                         "UnsupportedParamsError", "AuthenticationError",
+                         "PermissionDeniedError", "NotFoundError"})
+
+
+def _failure_usage(exc: Exception) -> Usage:
+    return Usage.not_billed() if type(exc).__name__ in _NOT_BILLED else Usage()
+
+
 def _category(exc: Exception) -> ErrorCategory:
     name = type(exc).__name__
     mapping: dict[str, ErrorCategory] = {
@@ -127,9 +139,10 @@ class LiteLLMAdapter:
                        max_output_tokens: int, timeout_seconds: float) -> ModelResponse:
         try:
             import litellm
-        except ImportError as exc:  # the [live] extra is not installed
+        except ImportError as exc:  # the [live] extra is not installed: nothing was sent
             raise ModelError("unsupported_capability",
-                             "live models need `pip install continuum[live]`") from exc
+                             "live models need `pip install continuum[live]`",
+                             usage=Usage.not_billed()) from exc
         try:
             names = ToolNames.from_tools(tools)
             raw = await litellm.acompletion(
@@ -138,21 +151,31 @@ class LiteLLMAdapter:
                 timeout=timeout_seconds, **self.kwargs)
         except Exception as exc:  # provider exceptions mapped to the typed taxonomy
             retry_after = getattr(exc, "retry_after", None)
-            raise ModelError(_category(exc), str(exc)[:500], retry_after=retry_after) from exc
+            raise ModelError(_category(exc), str(exc)[:500], retry_after=retry_after,
+                             usage=_failure_usage(exc)) from exc
         return self._normalize(raw, names)
 
     def _normalize(self, raw: Any, names: ToolNames | None = None) -> ModelResponse:
         """Provider response -> ModelResponse; any unexpected shape is a typed ModelError
         (e.g. empty ``choices`` after a content filter), never a crash of the step loop."""
+        # Usage first: a response that arrived was billed even if its content is unusable,
+        # so the error must carry what the provider reported (D-054).
         try:
-            return self._normalize_unchecked(raw, names or ToolNames([]))
-        except ModelError:
+            usage = self._usage(raw)
+        except Exception:
+            usage = Usage()
+        try:
+            return self._normalize_unchecked(raw, names or ToolNames([]), usage)
+        except ModelError as exc:
+            if exc.usage.source == "unknown":
+                exc.usage = usage
             raise
         except Exception as exc:
             raise ModelError("invalid_tool_output",
-                             f"malformed provider response: {type(exc).__name__}") from exc
+                             f"malformed provider response: {type(exc).__name__}",
+                             usage=usage) from exc
 
-    def _normalize_unchecked(self, raw: Any, names: ToolNames) -> ModelResponse:
+    def _normalize_unchecked(self, raw: Any, names: ToolNames, usage: Usage) -> ModelResponse:
         choice = raw.choices[0]
         msg = choice.message
         proposals: list[ToolProposal] = []
@@ -166,6 +189,14 @@ class LiteLLMAdapter:
             proposals.append(ToolProposal(provider_call_id=call.id,
                                           tool_name=names.backward(call.function.name),
                                           arguments=args))
+        reason = choice.finish_reason
+        finish = "tool_calls" if proposals else ("length" if reason == "length" else "stop")
+        return ModelResponse(
+            message=Message(role="assistant", content=msg.content, tool_proposals=proposals),
+            usage=usage, finish_reason=finish)
+
+    @staticmethod
+    def _usage(raw: Any) -> Usage:
         usage = Usage()
         raw_usage = getattr(raw, "usage", None)
         if raw_usage is not None:
@@ -182,8 +213,4 @@ class LiteLLMAdapter:
                     "source": "estimated"})
             except Exception:
                 usage = usage.model_copy(update={"cost_usd": None})
-        reason = choice.finish_reason
-        finish = "tool_calls" if proposals else ("length" if reason == "length" else "stop")
-        return ModelResponse(
-            message=Message(role="assistant", content=msg.content, tool_proposals=proposals),
-            usage=usage, finish_reason=finish)
+        return usage

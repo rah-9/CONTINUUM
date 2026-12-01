@@ -29,10 +29,19 @@ def _default_config_dir() -> Path:
     return local if (local / "tasks").is_dir() else _default_home() / "config"
 
 
+def _default_database_url() -> str:
+    """``CONTINUUM_DATABASE_URL``; else the private cluster from ``continuum db up``, if
+    one was created; else the conventional local server."""
+    if os.environ.get("CONTINUUM_DATABASE_URL"):
+        return os.environ["CONTINUUM_DATABASE_URL"]
+    from continuum.interfaces.localdb import managed_dsn
+
+    return managed_dsn(_default_home()) or DEFAULT_DSN
+
+
 @dataclass(frozen=True)
 class Settings:
-    database_url: str = field(
-        default_factory=lambda: os.environ.get("CONTINUUM_DATABASE_URL", DEFAULT_DSN))
+    database_url: str = field(default_factory=_default_database_url)
     db_schema: str = field(default_factory=lambda: os.environ.get("CONTINUUM_DB_SCHEMA",
                                                                   "public"))
     home: Path = field(default_factory=_default_home)

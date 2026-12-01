@@ -75,7 +75,7 @@ class UsagePayload(BaseModel):
     input_tokens: int | None = Field(default=None, ge=0)
     output_tokens: int | None = Field(default=None, ge=0)
     cost_usd: str | None = None
-    source: Literal["reported", "estimated", "unknown"] = "unknown"
+    source: Literal["reported", "estimated", "unknown", "not_billed"] = "unknown"
 
 
 # ---- run -------------------------------------------------------------------

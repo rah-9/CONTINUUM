@@ -6,8 +6,9 @@
 command = "continuum"
 args = ["mcp"]
 
-[mcp_servers.continuum.env]
-CONTINUUM_DATABASE_URL = "postgresql://continuum:continuum@localhost:5432/continuum"
+# Using your own PostgreSQL instead of `continuum db up`? Add:
+# [mcp_servers.continuum.env]
+# CONTINUUM_DATABASE_URL = "postgresql://continuum:continuum@localhost:5432/continuum"
 
 # Only for a Codex without hooks: `notify` journals each turn (your words and the agent's
 # report, no tool calls). It must be a top-level key, above any [table]:

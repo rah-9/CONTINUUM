@@ -685,4 +685,40 @@ session is erased. The digest is current and available without an API key or net
 
 ---
 
+## D-054 — The cost cap is always enforceable: priced models only; stop on blind usage
+
+**Context.** Every run has a hard `max_cost_usd` (R9), but the cap counted only *known* cost. Usage with no price snapshot, or with token counts the provider omitted, was flagged `has_unpriced_usage` (correctly never zero) and then ignored by the cap, so a run on an unpriced model could spend without limit. The person chose the safe policy (2026-12-01, full permission; Claude's option B in the coordination log).
+
+**Decision.**
+- **Up front:** a profile is deployable only if every successful call's cost can be known: a complete price snapshot (an explicit `0` is a known price, so free models work) or an adapter that reports cost itself (`reports_cost`, set by the fake adapter). Otherwise it is skipped like any unsupported capability (`unpriced_profile`); with none left the run fails `models_exhausted` before any call.
+- **Mid-run:** any call, successful or failed, whose cost (or tokens) is still unknown appends `BudgetExceeded(observed="unknown")` and fails the run `budget_unenforceable` after that one call: no retry and no fallback while blind.
+- **Failures are classified, never guessed** (review by Codex): a provider rejection returned before any generation (rate limit, overload `503`, bad request, context overflow, auth, unknown model) is known zero, `source = "not_billed"`. Timeouts, dropped connections and `500`s may have been billed: unknown. A response that arrived but cannot be used (malformed tool arguments, empty choices) keeps the usage the provider reported, so it is priced, not lost. Fake adapters report their injected failures as not billed (they reach no provider). This keeps fallback working for ordinary outages.
+- **Prices are never negative** (`Price` fields `>= 0`; `0` = free stays valid): a negative price would subtract from the counted spend.
+
+**Rejected.** Letting failed calls with unknown usage continue (first version): a billed malformed answer could then be retried and fall back blind. Pausing instead of failing: v1 has no budget-pause run status and no way to raise a budget on a run, so a pause could never be resumed. Counting unknown cost as a guess: invents numbers (docs/01 §5). Keeping the cap on known cost only: unenforceable spending.
+
+**Limit.** One blind call per run can still be spent before the stop; an operator who knows a timed-out call was not billed has no way yet to record that and resume.
+
+---
+
+## D-056 — Zero-configuration local database: `continuum db up`
+
+**Context.** PostgreSQL is the only backend (D-001) and the largest setup step: Docker, or a package install plus a role, a password, a database and an environment variable that every app must see. The person asked for setup that is easy to plug in and out.
+
+**Decision.**
+- `continuum db up` creates a cluster owned by the user under `<CONTINUUM_HOME>/pg` with the installed `initdb`/`pg_ctl` (PATH, Debian/RHEL/Homebrew/Postgres.app locations, or `CONTINUUM_PG_BIN`; 14+), creates the database and schema. ~1.3 s on a laptop-class CPU.
+- **Private by construction:** `listen_addresses = ''` (no TCP, no port clash), one Unix socket in a 0700 directory, `pg_hba` allows only local socket logins. Socket paths beyond the OS limit (103-107 bytes) use `$XDG_RUNTIME_DIR` or `/tmp/continuum-pg-<uid>-<hash>`, created 0700 and refused if it is not a directory owned by the user (a planted symlink); the choice is recorded so the URL is stable.
+- **Used without configuration:** with `CONTINUUM_DATABASE_URL` unset and the cluster present, `Settings` uses its URL; the SDK starts it on demand (a socket-file check when it runs; silent on failure, since hooks must never print into a chat; `doctor` reports `local_db`). An explicit URL always wins.
+- **Plug out:** `continuum db down` stops it; `continuum db remove --yes` deletes only a directory carrying the `.continuum-managed` marker, and the external socket directory.
+- Small footprint: `shared_buffers = 32MB`, `max_connections = 40`.
+- **Safety of the destructive paths** (review by Codex): `db up` never adopts an existing directory (it must be new or empty, owned by the user, not a symlink, checked before anything changes); the marker is written first, so a failed `initdb` is cleaned by `remove`. `remove` deletes nothing unless the server is verifiably stopped (a failed shutdown or a live `postmaster.pid` aborts it).
+- **Restart and upgrades:** liveness comes from `postmaster.pid` and the process, not the socket file, so a crash's stale socket never blocks a restart (verified with `kill -9`). Existing data is started only with the PostgreSQL major version that created it (`PG_VERSION`); a missing version names it and `pg_upgrade`. `CONTINUUM_PG_BIN` is an exclusive override.
+- **Shipped MCP configs no longer hard-code a URL:** the Claude Code configs pass `${CONTINUUM_DATABASE_URL:-}` (empty = not configured), the other templates set none, so plugins and hooks resolve the same database.
+
+**Rejected.** An embedded or file database (would replace D-001 and its locking, RLS and trigger guarantees). Downloading PostgreSQL binaries (network, platform matrix, supply chain). Managing Docker (a daemon and root-equivalent access). TCP on a random port (exposes a trust-auth server to every local user).
+
+**Limit.** One person per cluster; R15 role isolation needs a regular server. PostgreSQL refuses to run as root.
+
+---
+
 _Continuum is proprietary and confidential. © 2026 the Continuum copyright holder. All rights reserved. See [LICENSE](../LICENSE)._

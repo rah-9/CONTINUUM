@@ -4,6 +4,12 @@
 
 Memory without a model, and free models only by default (D-049).
 
+### Added (local database, D-056)
+- **`continuum db up | status | down | remove`:** a private PostgreSQL for one person, created with the installed server programs: no Docker, sudo, password or TCP port. When `CONTINUUM_DATABASE_URL` is unset it is used automatically and started on demand; `doctor` reports it as `local_db`. `remove --yes` deletes only the managed directory, and only once the server is verifiably stopped; an existing directory is never adopted; a crash's stale socket does not block restart; data starts only with its own PostgreSQL major version. The shipped MCP configs no longer hard-code `localhost` (which bypassed it). INSTALL.md step 2 leads with it.
+
+### Changed (budgets, D-054)
+- **The cost cap is always enforceable.** A model profile without a price (and whose adapter does not report cost) is no longer deployable (`unpriced_profile`); set the price in `config/models.yaml`, `0` for a free model. Any call (successful or failed) that leaves cost or tokens unknown stops the run with `budget_unenforceable` instead of spending blind. Provider rejections before generation are recorded as known zero (`source: not_billed`), so ordinary outages still fall back; timeouts and dropped connections stay unknown; a malformed response keeps the provider's reported usage. Prices must be non-negative (review by Codex). `CapabilityProfile.reports_cost` is new (the fake adapter sets it).
+
 ### Fixed (recovery safety)
 - **Authorized retries respect the unresolved-effect gate (I4).** A human `retry_at_risk` or an approved write was dispatched through `ToolGateway.dispatch_authorized`, which skipped the "no write while another effect is unresolved" check that `propose` applies, and `_settle_effects` sent these retries *before* reconciling. Now the runtime reconciles first and the gateway refuses such a dispatch with `blocked_unresolved` (the action stays `authorized`). The reconciler's same-key idempotent retry is the one exemption (docs/04 §8).
 - **Same-key retries only when the whole dispatch fits in the dedupe window (R5/R6).** The reconciler compared only *now* with the retention deadline, so a retry approved just before expiry could reach the service, up to `timeout_seconds` later, after the window closed. It now requires `now + timeout_seconds < first attempt + retention_seconds`; otherwise the action falls back to the authoritative query or a human (docs/04 §6).
