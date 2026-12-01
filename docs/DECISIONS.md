@@ -604,6 +604,25 @@ The audit also found correctness gaps: NUL bytes, submodules, non-UTF-8 names, c
 **Measured** (real session, Nov 2-17, 283k characters into 16,000; 24 known-answer questions written after the cut; a free OpenRouter model answers; two runs): topic memory with potion-base-8M **12/24, 12/24**; with MiniLM 9/24, 11/24; lexical digest 9/24, 10/24; the last 16,000 characters 2/24. Benchmark of 13 fact kinds, held out: 99.9% / 80.6% at 16k / 8k (lexical 100% / 82.5%): the topic memory keeps nearly the same facts and a reader understands it better.
 
 
+## D-053 — Bound semantic enrichment without removing lexical candidates
+
+**Context.** D-050 advertises a 1,500-statement semantic pool, but required units were
+all embedded even when their count exceeded that limit. Long histories of user requests,
+decisions, pastes or unknown outcomes could grow vector memory and clustering work
+without the intended bound.
+
+**Decision.** Embed at most `semantic.POOL` candidate statements, plus one focus vector.
+Required units keep priority over ordinary content. If required units alone exceed the
+pool, sample them deterministically across journal order, including oldest and newest.
+This bounds semantic enrichment only: every original unit remains eligible for lexical
+selection, and unembedded unknown outcomes and requests are never removed or marked
+redundant from missing vectors. Journal persistence, source references, budget rules and
+requirement authority do not change. Below the limit the existing algorithm is unchanged.
+
+**Limit.** The semantic vector/clustering pool is bounded; reading and lexically scoring
+the full journal still grows with session length. This does not claim constant total
+memory or improved recall. Quality and source-preservation regressions remain required.
+
 ## D-055 — Reversible project setup without a running service
 
 **Context.** `coding setup` wires four apps plus managed project instructions. Removing

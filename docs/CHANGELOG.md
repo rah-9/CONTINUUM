@@ -29,6 +29,10 @@ Memory without a model, and free models only by default (D-049).
 - Unused code: two error classes, a lab-only runtime method, a manifest loader, an evidence helper, a lock property and two fault-injection helpers.
 
 ### Fixed
+- Semantic enrichment now respects its 1,500-statement bound even when required
+  requests/decisions/unknown outcomes exceed it (D-053). Unembedded candidates
+  remain available to lexical selection and recall; no journal history is removed.
+
 - Project setup validates every affected configuration and managed marker before any
   write, avoiding partial installation when a later config is malformed. Both setup
   and teardown refuse managed paths outside the repository; custom hook command

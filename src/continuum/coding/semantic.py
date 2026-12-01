@@ -42,7 +42,7 @@ import numpy as np
 from continuum.coding import digest as dg
 from continuum.coding import embed
 
-POOL = 1_500                  # statements embedded: the always-kept and the best by words
+POOL = 1_500                  # hard bound on embedded candidates (plus one focus vector)
 TOPIC_PERCENTILE = 95.0       # similarity to a topic above this share of all pairs: joins it
 SAME_PERCENTILE = 99.7        # two statements this close say the same thing
 MIN_BUDGET = 8_000            # smaller memories are the lexical digest (measured)
@@ -168,6 +168,12 @@ class _Space:
         the scores: centrality in the topic, closeness of the topic to the focus."""
         must = [u for u in cands if u.kind in dg.MUST]
         others = [u for u in cands if u.kind not in dg.MUST]
+        if len(must) > POOL:
+            # Bound enrichment even for a history made entirely of required units.
+            # Cover the whole timeline; every unembedded candidate still participates
+            # in lexical selection, and cannot be discarded as semantically redundant.
+            must.sort(key=lambda u: u.seq)
+            must = [must[i * (len(must) - 1) // (POOL - 1)] for i in range(POOL)]
         # generic narration ("let me look at the code first") forms no topic: what is
         # kept names something specific or is rarer than the session's median statement
         median = sorted(u.score for u in others)[len(others) // 2] if others else 0.0

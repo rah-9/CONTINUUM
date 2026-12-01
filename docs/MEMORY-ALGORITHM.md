@@ -604,6 +604,12 @@ in [MEMORY-QUALITY.md](MEMORY-QUALITY.md).
 - **One active session per checkout.** Two unrelated tasks in one checkout share a session
   until it is closed; recall and the newest-wins rule keep this workable.
 
+Semantic resource bound (D-053): at most 1,500 candidate statements plus one focus
+vector are embedded per brief. Required units exceeding that pool are sampled across
+the timeline, including its ends; all unembedded units remain eligible for lexical
+selection and source-based recall. Full-journal reading and lexical scoring remain
+proportional to the history, so this is not a bound on total process memory.
+
 ---
 
 _Continuum is proprietary and confidential. © 2026 the Continuum copyright holder. All rights reserved. See [LICENSE](../LICENSE)._
