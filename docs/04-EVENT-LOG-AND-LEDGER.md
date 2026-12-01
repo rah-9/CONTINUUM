@@ -124,6 +124,8 @@ timeout_seconds: 20
 | Clean rejection guaranteed before any effect | `failed_clean`, bounded retry permitted | No effect took place |
 | Provider idempotency TTL expired after unknown attempt | Pause or positive-query reconcile | Original key may no longer suppress repeats |
 
+**Same-key retry deadline.** The gateway owns the rule and enforces it twice: when the reconciler decides, and again immediately before invocation (after lease, cancellation and `before_dispatch`). If the window closed in between, the attempt is recorded ambiguous with `not_sent_retention_deadline` and the action stays `unknown` (then `needs_human`), never `failed_clean`, because its earlier attempt is still ambiguous. `dispatch_authorized(same_key_retry=True)` is refused (`same_key_retry_refused`) unless the action is `unknown`, the tool is a write with supported idempotency, the action has its original key, and the deadline holds. **Connector contract:** `timeout_seconds` is the trusted adapter's bound on when the service can still *accept* a request. A client-side timeout alone does not bound a request the service keeps processing; a connector whose service may accept later must declare a correspondingly shorter `retention_seconds`.
+
 **Not all idempotency claims are equal:** a repeated request can dedupe while an original request is still processing, or the service may have retention windows / specific error behavior. Manifest policy must mirror the actual connector's contract.
 
 ## 7. Crash, lease and event failures
