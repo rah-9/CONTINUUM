@@ -317,7 +317,7 @@ class ModelSessions:
                      if usage.input_tokens is None or usage.output_tokens is None else None)
             if blind is not None:
                 # A successful call whose cost or tokens are unknown: that cap can no
-                # longer be enforced, so stop rather than keep spending blind (R9, D-052).
+                # longer be enforced, so stop rather than keep spending blind (R9, D-054).
                 b = ctx.spec.budgets
                 limit = b.max_cost_usd if blind == "max_cost_usd" else b.max_tokens
                 self.journal.append_events(ctx, [

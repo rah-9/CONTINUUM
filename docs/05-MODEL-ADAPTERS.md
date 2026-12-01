@@ -117,7 +117,7 @@ Rules:
 - Profiles for model versions not in config come from the model registry only when it reports a context window, an output limit and native tool calling. A zero registry price means unknown, never free.
 - Size packets with the target provider's tokenizer when the adapter offers one (`count_tokens`), else a conservative character estimate.
 - If a provider reports tokens but no cost, estimate cost from the profile's price snapshot and mark it `estimated`; unknown tokens or prices stay unknown.
-- Every run has a cost cap, so a profile is deployable only if its calls can be priced: a complete price snapshot (`0` = free, a known price) or an adapter that reports cost (`reports_cost`). A successful call that still returns unknown cost or tokens stops the run with `budget_unenforceable`; failed calls stay flagged unknown (D-052).
+- Every run has a cost cap, so a profile is deployable only if its calls can be priced: a complete price snapshot (`0` = free, a known price) or an adapter that reports cost (`reports_cost`). A successful call that still returns unknown cost or tokens stops the run with `budget_unenforceable`; failed calls stay flagged unknown (D-054).
 - Evaluate compatibility before committing the switch. Do not change models solely to circumvent a run-wide hard budget.
 - On process restart acquire ownership, identify ambiguous attempts, reconcile or pause, check evidence dependencies, **then** open the new model session.
 - No raw chat history migration. A packet may omit unverified conversational context; continuity is defined by **state/effect correctness**, not identical prose.

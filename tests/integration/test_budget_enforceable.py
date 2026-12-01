@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LicenseRef-Continuum-Proprietary
 # Copyright (c) 2026 the Continuum copyright holder. All rights reserved.
-"""The spending cap is always enforceable (R9, D-052).
+"""The spending cap is always enforceable (R9, D-054).
 
 Every run has ``max_cost_usd``. A model whose cost Continuum cannot know would let a run
 spend past it unnoticed, so:

@@ -99,7 +99,7 @@ class CapabilityProfile(BaseModel):
     price: Price = Field(default_factory=Price)
     profile_source: str = "provider_docs_and_contract_tests"
     # True only for adapters that always report a call's cost themselves (the fake
-    # adapter). Everything else needs a complete price snapshot (D-052).
+    # adapter). Everything else needs a complete price snapshot (D-054).
     reports_cost: bool = False
 
     @property

@@ -605,7 +605,7 @@ The audit also found correctness gaps: NUL bytes, submodules, non-UTF-8 names, c
 
 ---
 
-## D-052 — The cost cap is always enforceable: priced models only; stop on blind usage
+## D-054 — The cost cap is always enforceable: priced models only; stop on blind usage
 
 **Context.** Every run has a hard `max_cost_usd` (R9), but the cap counted only *known* cost. Usage with no price snapshot, or with token counts the provider omitted, was flagged `has_unpriced_usage` (correctly never zero) and then ignored by the cap, so a run on an unpriced model could spend without limit. The person chose the safe policy (2026-12-01, full permission; Claude's option B in the coordination log).
 

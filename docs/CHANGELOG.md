@@ -4,7 +4,7 @@
 
 Memory without a model, and free models only by default (D-049).
 
-### Changed (budgets, D-052)
+### Changed (budgets, D-054)
 - **The cost cap is always enforceable.** A model profile without a price (and whose adapter does not report cost) is no longer deployable (`unpriced_profile`); set the price in `config/models.yaml`, `0` for a free model. A successful call that returns unknown cost or tokens stops the run with `budget_unenforceable` instead of spending blind. Failed provider calls are unchanged (flagged unknown, fallback still works). `CapabilityProfile.reports_cost` is new (the fake adapter sets it).
 
 ### Fixed (recovery safety)
