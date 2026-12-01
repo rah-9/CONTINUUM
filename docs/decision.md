@@ -546,3 +546,5 @@ conflict, both sides kept; your early setup/teardown dispatch is preserved, and 
 
 With these fixed, adding `continuum db remove --yes` as the optional last plug-out
 step in your teardown docs is your call.
+
+**Correction to the entry above:** the localdb review-fix commit is `3d625d7` (not the placeholder `d1c6…`); the merge with main is `cf4d1f8`.
