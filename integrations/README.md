@@ -65,16 +65,18 @@ agent shows the user the exact `continuum resolve …` command instead.
 
 ## 1. Install once (Linux, macOS, Windows)
 
-You need **PostgreSQL 14+** (local install, Docker, or hosted) and the `continuum` command on
-your PATH. The same command works on every OS:
+You need **PostgreSQL 14+** (its programs installed, or a server: Docker or hosted) and the
+`continuum` command on your PATH. The same commands work on every OS:
 
 ```bash
 uv tool install "continuum[mcp] @ git+https://github.com/rah-9/CONTINUUM"   # or: pipx install …
-export CONTINUUM_DATABASE_URL=postgresql://continuum:continuum@localhost:5432/continuum
-continuum doctor                               # checks DB, schema, tasks and model profiles
+continuum db up       # a private database, nothing to configure (see INSTALL.md step 2)
+continuum doctor      # checks DB, schema, tasks and model profiles
 ```
 
-On Windows (PowerShell), set the variable with `setx CONTINUUM_DATABASE_URL "postgresql://…"`.
+Using your own server instead? Set `CONTINUUM_DATABASE_URL` in your environment
+(`export CONTINUUM_DATABASE_URL=postgresql://…`; Windows: `setx CONTINUUM_DATABASE_URL
+"postgresql://…"`); it always wins over `continuum db up`.
 Developing Continuum itself? Clone the repo and run `make install` instead.
 
 The server creates its tables on start. State outside PostgreSQL goes in `~/.continuum`
@@ -100,7 +102,9 @@ Every client launches the same stdio command, `continuum mcp`:
 | JetBrains AI Assistant, Zed, any other MCP client | — | add a stdio server: command `continuum`, args `mcp` |
 | Agents without MCP | — | the CLI: `continuum coding resume --repo . --agent <model>` (see `AGENT_RULES.md`) |
 
-Only `CONTINUUM_DATABASE_URL` needs to be set, either in the config's `env` or in your environment.
+With `continuum db up` the configs need no settings. With your own server, set
+`CONTINUUM_DATABASE_URL` in your environment or in the config's `env` (the Claude Code configs
+pass your environment's value through).
 If the IDE can't find `continuum`, use its absolute path (`uv tool dir --bin` shows it; on
 Windows it is `continuum.exe`).
 

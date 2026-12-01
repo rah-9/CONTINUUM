@@ -129,7 +129,30 @@ def test_every_continuum_command_in_install_md_exists():
         assert out.returncode == 0, (cmd, out.stderr[-300:])
 
 
-def test_the_plugin_mcp_server_has_a_database_default():
-    cfg = json.loads((INTEGRATIONS / "claude-code" / ".mcp.json").read_text(encoding="utf-8"))
-    env = cfg["mcpServers"]["continuum"]["env"]
-    assert env["CONTINUUM_DATABASE_URL"].startswith("${CONTINUUM_DATABASE_URL:-postgresql://")
+def test_the_plugin_mcp_server_has_a_database_default(tmp_path, monkeypatch):
+    """The plugin passes the user's URL through; unset, it expands to empty, which means
+    "not configured": the `continuum db up` cluster if one exists, else localhost (D-056).
+    A hard-coded fallback here would silently bypass `continuum db up`."""
+    from continuum.interfaces import localdb
+    from continuum.interfaces.settings import DEFAULT_DSN, Settings
+
+    for name in (".mcp.json", "project.mcp.json"):
+        cfg = json.loads((INTEGRATIONS / "claude-code" / name).read_text(encoding="utf-8"))
+        assert cfg["mcpServers"]["continuum"]["env"]["CONTINUUM_DATABASE_URL"] == \
+            "${CONTINUUM_DATABASE_URL:-}", name
+    monkeypatch.setenv("CONTINUUM_HOME", str(tmp_path))
+    monkeypatch.setenv("CONTINUUM_DATABASE_URL", "")  # what the plugin passes when unset
+    assert Settings().database_url == DEFAULT_DSN
+    lay = localdb.layout(tmp_path)
+    lay.data.mkdir(parents=True)
+    (lay.data / "PG_VERSION").write_text("16\n")
+    (lay.root / localdb.MARKER).write_text("x")
+    assert Settings().database_url == lay.dsn
+
+
+def test_no_shipped_config_hard_codes_a_database_url():
+    texts = [p.read_text(encoding="utf-8") for p in sorted(INTEGRATIONS.glob("*/*.json"))
+             + sorted(INTEGRATIONS.glob("*/.mcp.json"))]
+    codex = tomllib.loads((INTEGRATIONS / "codex" / "config.toml").read_text(encoding="utf-8"))
+    assert not any("postgresql://" in t for t in texts)
+    assert "env" not in codex["mcp_servers"]["continuum"]

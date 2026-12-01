@@ -130,3 +130,122 @@ def test_up_status_autostart_down_remove_end_to_end(tmp_path, monkeypatch):
         localdb.remove(home)
     assert not lay.root.exists()
     shutil.rmtree(tmp_path, ignore_errors=True)
+
+
+# ---- review fixes (Codex): never adopt, never delete under a server, restart, versions --
+
+def _fake_bindir(tmp_path, name):
+    d = tmp_path / "pgbin" / name
+    d.mkdir(parents=True)
+    for prog in ("initdb", "pg_ctl"):
+        (d / prog).write_text("")
+    return d
+
+
+def test_init_never_adopts_a_nonempty_directory(tmp_path):
+    lay = localdb.layout(tmp_path)
+    lay.root.mkdir(parents=True)
+    (lay.root / "notes.txt").write_text("unrelated")
+    mode = lay.root.stat().st_mode
+    with pytest.raises(localdb.LocalDbError, match="not empty"):
+        localdb._init(lay, tmp_path)
+    assert (lay.root / "notes.txt").read_text() == "unrelated"
+    assert not (lay.root / localdb.MARKER).exists()   # not marked: remove won't touch it
+    assert lay.root.stat().st_mode == mode             # nothing changed before validating
+    assert localdb.remove(tmp_path) is None and (lay.root / "notes.txt").exists()
+
+
+def test_init_refuses_a_symlinked_root(tmp_path):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    lay = localdb.layout(tmp_path / "home")
+    lay.root.parent.mkdir(parents=True)
+    lay.root.symlink_to(elsewhere)
+    with pytest.raises(localdb.LocalDbError, match="symbolic link"):
+        localdb._init(lay, tmp_path)
+    assert list(elsewhere.iterdir()) == []
+
+
+@pytest.mark.skipif(not hasattr(os, "getuid"), reason="POSIX ownership")
+def test_init_refuses_a_root_owned_by_someone_else(tmp_path, monkeypatch):
+    lay = localdb.layout(tmp_path)
+    lay.root.mkdir(parents=True)
+    other = os.getuid() + 1
+    monkeypatch.setattr(localdb.os, "getuid", lambda: other)
+    with pytest.raises(localdb.LocalDbError, match="owned by you"):
+        localdb._init(lay, tmp_path)
+
+
+def test_remove_deletes_nothing_when_the_server_cannot_stop(tmp_path, monkeypatch):
+    lay = _fake_cluster(tmp_path)
+
+    def cannot_stop(_home=None):
+        raise localdb.LocalDbError("could not stop")
+
+    monkeypatch.setattr(localdb, "down", cannot_stop)
+    with pytest.raises(localdb.LocalDbError):
+        localdb.remove(tmp_path)
+    assert (lay.data / "PG_VERSION").exists()
+
+
+def test_remove_deletes_nothing_while_a_postmaster_is_alive(tmp_path, monkeypatch):
+    lay = _fake_cluster(tmp_path)
+    monkeypatch.setattr(localdb, "down", lambda _home=None: False)
+    (lay.data / "postmaster.pid").write_text(f"{os.getpid()}\n")   # a live process
+    with pytest.raises(localdb.LocalDbError, match="still runs"):
+        localdb.remove(tmp_path)
+    assert lay.root.exists()
+
+
+def test_a_stale_socket_after_a_crash_does_not_block_restart(tmp_path, monkeypatch):
+    lay = _fake_cluster(tmp_path)
+    lay.socket_dir.mkdir()
+    (lay.socket_dir / ".s.PGSQL.5432").write_text("")            # left by the crash
+    (lay.data / "postmaster.pid").write_text("999999999\n")        # no such process
+    assert not localdb.server_alive(lay)
+    started = []
+    monkeypatch.setattr(localdb, "start", lambda lay_, bindir=None: started.append(lay_))
+    localdb.ensure_running(lay.dsn, tmp_path)
+    assert started == [lay]
+
+
+def test_a_live_server_is_not_restarted(tmp_path, monkeypatch):
+    lay = _fake_cluster(tmp_path)
+    (lay.data / "postmaster.pid").write_text(f"{os.getpid()}\n")
+    monkeypatch.setattr(localdb, "start", lambda *_a, **_k: pytest.fail("restarted"))
+    localdb.ensure_running(lay.dsn, tmp_path)
+
+
+def test_existing_data_needs_its_own_major_version(tmp_path, monkeypatch):
+    v15, v16 = _fake_bindir(tmp_path, "15"), _fake_bindir(tmp_path, "16")
+    monkeypatch.delenv("CONTINUUM_PG_BIN", raising=False)
+    monkeypatch.setattr(localdb.shutil, "which", lambda _n: None)
+    monkeypatch.setattr(localdb, "_SEARCH", (str(tmp_path / "pgbin" / "*"),))
+    monkeypatch.setattr(localdb, "_major", lambda d: int(d.name))
+    assert localdb.find_bindir() == v16                 # a new cluster: the newest
+    assert localdb.find_bindir(want_major=15) == v15    # old data: its own version
+    with pytest.raises(localdb.LocalDbError, match="created with PostgreSQL 14"):
+        localdb.find_bindir(want_major=14)
+    lay = _fake_cluster(tmp_path / "h")
+    (lay.data / "PG_VERSION").write_text("15\n")
+    assert localdb._bindir_for(lay) == v15
+
+
+def test_pg_bin_override_is_exclusive(tmp_path, monkeypatch):
+    v15, _v16 = _fake_bindir(tmp_path, "15"), _fake_bindir(tmp_path, "16")
+    monkeypatch.setattr(localdb, "_SEARCH", (str(tmp_path / "pgbin" / "*"),))
+    monkeypatch.setattr(localdb, "_major", lambda d: int(d.name))
+    monkeypatch.setenv("CONTINUUM_PG_BIN", str(v15))
+    assert localdb.find_bindir() == v15                  # not the newer 16
+    monkeypatch.setenv("CONTINUUM_PG_BIN", str(tmp_path / "missing"))
+    with pytest.raises(localdb.LocalDbError, match="CONTINUUM_PG_BIN"):
+        localdb.find_bindir()
+
+
+def test_up_refuses_a_half_created_cluster(tmp_path, monkeypatch):
+    lay = localdb.layout(tmp_path)
+    lay.root.mkdir(parents=True)
+    (lay.root / localdb.MARKER).write_text("x")          # initdb never finished
+    monkeypatch.setattr(localdb, "_refuse_root", lambda: None)
+    with pytest.raises(localdb.LocalDbError, match="db remove --yes"):
+        localdb.up(tmp_path)

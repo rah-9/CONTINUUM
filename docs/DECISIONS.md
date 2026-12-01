@@ -711,6 +711,9 @@ session is erased. The digest is current and available without an API key or net
 - **Used without configuration:** with `CONTINUUM_DATABASE_URL` unset and the cluster present, `Settings` uses its URL; the SDK starts it on demand (a socket-file check when it runs; silent on failure, since hooks must never print into a chat; `doctor` reports `local_db`). An explicit URL always wins.
 - **Plug out:** `continuum db down` stops it; `continuum db remove --yes` deletes only a directory carrying the `.continuum-managed` marker, and the external socket directory.
 - Small footprint: `shared_buffers = 32MB`, `max_connections = 40`.
+- **Safety of the destructive paths** (review by Codex): `db up` never adopts an existing directory (it must be new or empty, owned by the user, not a symlink, checked before anything changes); the marker is written first, so a failed `initdb` is cleaned by `remove`. `remove` deletes nothing unless the server is verifiably stopped (a failed shutdown or a live `postmaster.pid` aborts it).
+- **Restart and upgrades:** liveness comes from `postmaster.pid` and the process, not the socket file, so a crash's stale socket never blocks a restart (verified with `kill -9`). Existing data is started only with the PostgreSQL major version that created it (`PG_VERSION`); a missing version names it and `pg_upgrade`. `CONTINUUM_PG_BIN` is an exclusive override.
+- **Shipped MCP configs no longer hard-code a URL:** the Claude Code configs pass `${CONTINUUM_DATABASE_URL:-}` (empty = not configured), the other templates set none, so plugins and hooks resolve the same database.
 
 **Rejected.** An embedded or file database (would replace D-001 and its locking, RLS and trigger guarantees). Downloading PostgreSQL binaries (network, platform matrix, supply chain). Managing Docker (a daemon and root-equivalent access). TCP on a random port (exposes a trust-auth server to every local user).
 

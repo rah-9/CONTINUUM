@@ -125,27 +125,57 @@ def _exe(name: str) -> str:
     return name + ".exe" if sys.platform == "win32" else name
 
 
-def find_bindir() -> Path:
-    """The newest PostgreSQL ``bin`` directory with ``initdb`` and ``pg_ctl``."""
+def data_major(lay: Layout) -> int | None:
+    """The PostgreSQL major version the cluster's data was created with."""
+    try:
+        return int((lay.data / "PG_VERSION").read_text(encoding="utf-8").split(".")[0])
+    except (OSError, ValueError):
+        return None
+
+
+def find_bindir(want_major: int | None = None) -> Path:
+    """A PostgreSQL ``bin`` directory with ``initdb`` and ``pg_ctl``.
+
+    ``CONTINUUM_PG_BIN``, when set, is the only candidate. An existing cluster needs the
+    programs of the major version that created it (``want_major``): a package upgrade
+    must not try to start old data with a newer server. A new cluster takes the newest.
+    """
+    override = os.environ.get("CONTINUUM_PG_BIN")
     candidates: list[Path] = []
-    if os.environ.get("CONTINUUM_PG_BIN"):
-        candidates.append(Path(os.environ["CONTINUUM_PG_BIN"]))
-    on_path = shutil.which("pg_ctl")
-    if on_path:
-        candidates.append(Path(on_path).resolve().parent)
-    for pattern in _SEARCH:
-        candidates.extend(Path(p) for p in glob.glob(pattern))
+    if override:
+        candidates.append(Path(override))
+    else:
+        on_path = shutil.which("pg_ctl")
+        if on_path:
+            candidates.append(Path(on_path).resolve().parent)
+        for pattern in _SEARCH:
+            candidates.extend(Path(p) for p in glob.glob(pattern))
     usable = [(d, _major(d)) for d in dict.fromkeys(candidates)
               if (d / _exe("initdb")).is_file() and (d / _exe("pg_ctl")).is_file()]
     usable = [(d, v) for d, v in usable if v >= MIN_MAJOR]
+    if want_major is not None:
+        matching = [(d, v) for d, v in usable if v == want_major]
+        if not matching:
+            found = sorted({v for _, v in usable})
+            raise LocalDbError(
+                f"the local database was created with PostgreSQL {want_major}, but its "
+                f"programs are not installed (found: {found or 'none'}). Install PostgreSQL "
+                f"{want_major} (or set CONTINUUM_PG_BIN to its bin directory), or upgrade the "
+                "data with pg_upgrade.")
+        return matching[0][0]
     if not usable:
+        where = f"in CONTINUUM_PG_BIN={override}" if override else "on this machine"
         raise LocalDbError(
-            f"PostgreSQL {MIN_MAJOR}+ server programs (initdb, pg_ctl) not found. Install "
-            "them (macOS: `brew install postgresql@16`; Debian/Ubuntu: `sudo apt install "
-            "postgresql`; Fedora: `sudo dnf install postgresql-server`), or set "
+            f"PostgreSQL {MIN_MAJOR}+ server programs (initdb, pg_ctl) not found {where}. "
+            "Install them (macOS: `brew install postgresql@16`; Debian/Ubuntu: `sudo apt "
+            "install postgresql`; Fedora: `sudo dnf install postgresql-server`), or set "
             "CONTINUUM_PG_BIN to their directory. Or use an existing server via "
             "CONTINUUM_DATABASE_URL.")
     return max(usable, key=lambda dv: dv[1])[0]
+
+
+def _bindir_for(lay: Layout) -> Path:
+    return find_bindir(data_major(lay) if lay.exists else None)
 
 
 # ---- lifecycle ---------------------------------------------------------------------------
@@ -165,37 +195,66 @@ def _refuse_root() -> None:
 def running(lay: Layout, bindir: Path | None = None) -> bool:
     if not lay.exists:
         return False
-    bindir = bindir or find_bindir()
+    bindir = bindir or _bindir_for(lay)
     return _run([str(bindir / _exe("pg_ctl")), "status", "-D", str(lay.data)],
                 timeout=15).returncode == 0
 
 
+def server_alive(lay: Layout) -> bool:
+    """Is the cluster's postmaster process alive? Cheap: reads ``postmaster.pid``.
+
+    A socket file alone proves nothing: it survives a crash. Never raises.
+    """
+    try:
+        pid = int((lay.data / "postmaster.pid").read_text(encoding="utf-8").split()[0])
+    except (OSError, ValueError, IndexError):
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True   # a live process, owned by someone else (pid reuse): not ours to start
+    except OSError:
+        return False
+    return True
+
+
 def _init(lay: Layout, bindir: Path) -> None:
-    lay.root.mkdir(parents=True, exist_ok=True)
-    os.chmod(lay.root, 0o700)
-    if lay.data.exists() and any(lay.data.iterdir()):
-        raise LocalDbError(f"{lay.data} exists but is not a Continuum-managed cluster; "
-                           "move it away or set CONTINUUM_HOME")
+    # Never adopt an existing directory: `remove` deletes this root recursively, so it
+    # must contain nothing but what we create. New or empty, ours, not a symlink.
+    if lay.root.is_symlink():
+        raise LocalDbError(f"{lay.root} is a symbolic link; refusing to use it")
+    if lay.root.exists():
+        _check_owned_dir(lay.root)          # validate first; change nothing yet
+        if any(lay.root.iterdir()):
+            raise LocalDbError(f"{lay.root} exists and is not empty, and is not a Continuum-"
+                               "managed database; move it away or set CONTINUUM_HOME")
+    else:
+        lay.root.parent.mkdir(parents=True, exist_ok=True)
+    _private_dir(lay.root)
+    # The marker comes first, so a failed initdb can be cleaned with `db remove --yes`.
+    (lay.root / MARKER).write_text("created by `continuum db up`; `continuum db remove "
+                                   "--yes` deletes this directory\n", encoding="utf-8")
+    sock = _choose_socket_dir(lay.root)
+    (lay.root / SOCKET_FILE).write_text(str(sock), encoding="utf-8")
     out = _run([str(bindir / _exe("initdb")), "-D", str(lay.data), "-U", DB_USER,
                 "--auth=trust", "-E", "UTF8", "--locale=C"], timeout=120)
     if out.returncode != 0:
-        raise LocalDbError("initdb failed: " + (out.stderr or out.stdout).strip()[-800:])
-    sock = _choose_socket_dir(lay.root)
-    (lay.root / SOCKET_FILE).write_text(str(sock), encoding="utf-8")
+        raise LocalDbError("initdb failed: " + (out.stderr or out.stdout).strip()[-800:]
+                           + "\n(`continuum db remove --yes` cleans up the attempt)")
     _private_dir(sock)
     # Only the private socket: no TCP listener at all, and only local socket logins.
     with (lay.data / "postgresql.conf").open("a", encoding="utf-8") as conf:
         conf.write("\n# Continuum-managed (continuum db up): private Unix socket only\n"
                    "listen_addresses = ''\n"
-                   f"unix_socket_directories = '{_conf_str(lay.socket_dir)}'\n"
+                   f"unix_socket_directories = '{_conf_str(sock)}'\n"
                    "unix_socket_permissions = 0700\n"
                    "max_connections = 40\n"
                    "shared_buffers = 32MB\n")
     (lay.data / "pg_hba.conf").write_text(
         "# Continuum-managed: only this user's private socket\n"
         "local all all trust\n", encoding="utf-8")
-    (lay.root / MARKER).write_text("created by `continuum db up`; `continuum db remove "
-                                   "--yes` deletes this directory\n", encoding="utf-8")
 
 
 def _choose_socket_dir(root: Path) -> Path:
@@ -213,15 +272,19 @@ def _choose_socket_dir(root: Path) -> Path:
     return short
 
 
-def _private_dir(path: Path) -> None:
-    """Create ``path`` 0700, or accept it only if it is ours, private and not a link
-    (a shared /tmp must not let another user pre-create or redirect it)."""
-    with contextlib.suppress(FileExistsError):
-        path.mkdir(mode=0o700)
+def _check_owned_dir(path: Path) -> None:
+    """Raise unless ``path`` is a real directory (not a link) owned by this user."""
     st = path.lstat()
-
     if not stat.S_ISDIR(st.st_mode) or (hasattr(os, "getuid") and st.st_uid != os.getuid()):
         raise LocalDbError(f"{path} exists and is not a directory owned by you")
+
+
+def _private_dir(path: Path) -> None:
+    """Create ``path`` 0700, or accept it only if it is ours and not a link (a shared /tmp
+    must not let another user pre-create or redirect it), then make it private."""
+    with contextlib.suppress(FileExistsError):
+        path.mkdir(mode=0o700)
+    _check_owned_dir(path)
     os.chmod(path, 0o700)
 
 
@@ -231,10 +294,12 @@ def _conf_str(path: Path) -> str:
 
 def start(lay: Layout, bindir: Path | None = None) -> None:
     _refuse_root()
-    bindir = bindir or find_bindir()
+    bindir = bindir or _bindir_for(lay)
     if running(lay, bindir):
         return
     _private_dir(lay.socket_dir)  # a /tmp or runtime directory may be gone after reboot
+    # pg_ctl and the server themselves clear a stale postmaster.pid / socket lock left by
+    # a crash; a stale socket file is never taken as a running server (server_alive).
     out = _run([str(bindir / _exe("pg_ctl")), "start", "-w", "-t", str(START_TIMEOUT),
                 "-D", str(lay.data), "-l", str(lay.log)])
     if out.returncode != 0:
@@ -248,7 +313,10 @@ def up(home: Path | None = None) -> Layout:
     """Create (first time) and start the private cluster, with the database and schema."""
     _refuse_root()
     lay = layout(home)
-    bindir = find_bindir()
+    if (lay.root / MARKER).is_file() and not lay.exists:
+        raise LocalDbError(f"an earlier `continuum db up` in {lay.root} did not finish; run "
+                           "`continuum db remove --yes`, then `continuum db up` again")
+    bindir = _bindir_for(lay)
     if not lay.exists:
         _init(lay, bindir)
     start(lay, bindir)
@@ -267,15 +335,15 @@ def _ensure_database(lay: Layout) -> None:
 
 
 def down(home: Path | None = None) -> bool:
-    """Stop the cluster if it runs. True if it was running."""
+    """Stop the cluster if it runs. True if it was running. Raises if it cannot stop."""
     lay = layout(home)
     if not lay.exists:
         return False
-    bindir = find_bindir()
+    bindir = _bindir_for(lay)
     if not running(lay, bindir):
         return False
     out = _run([str(bindir / _exe("pg_ctl")), "stop", "-w", "-m", "fast", "-D", str(lay.data)])
-    if out.returncode != 0:
+    if out.returncode != 0 or running(lay, bindir):
         raise LocalDbError("could not stop the local PostgreSQL: "
                            + (out.stderr or out.stdout).strip()[-400:])
     return True
@@ -283,14 +351,20 @@ def down(home: Path | None = None) -> bool:
 
 def remove(home: Path | None = None) -> Path | None:
     """Stop and delete the managed directory (only if it carries the marker), and its
-    socket directory if that lives outside it."""
+    socket directory if that lives outside it.
+
+    Nothing is deleted unless the server is verifiably stopped: a failed shutdown
+    raises :class:`LocalDbError` and leaves every file in place.
+    """
     lay = layout(home)
-    if not (lay.root / MARKER).is_file():
+    if lay.root.is_symlink() or not (lay.root / MARKER).is_file():
         return None
     sock = lay.socket_dir
     if lay.exists:
-        with contextlib.suppress(LocalDbError):
-            down(home)
+        down(home)  # raises if it cannot stop: never delete under a running server
+    if server_alive(lay):
+        raise LocalDbError("the local PostgreSQL still runs (postmaster.pid is live); "
+                           "nothing was deleted")
     shutil.rmtree(lay.root)
     if not sock.is_relative_to(lay.root) and sock.is_dir() and not sock.is_symlink():
         with contextlib.suppress(OSError):
@@ -301,10 +375,10 @@ def remove(home: Path | None = None) -> Path | None:
 def ensure_running(dsn: str, home: Path | None = None) -> None:
     """Start the managed cluster on demand when ``dsn`` is its DSN and it is stopped.
 
-    Cheap when it already runs (a socket file check). Never touches any other database.
+    Cheap when it runs (reads ``postmaster.pid``). Never touches any other database.
     """
     lay = layout(home)
-    if dsn != lay.dsn or not lay.exists or lay.socket_present:
+    if dsn != lay.dsn or not lay.exists or server_alive(lay):
         return
     # Silent on failure: app hooks must never print into the chat; `continuum doctor`
     # reports why (local_db) and the connection error says the database is unreachable.
@@ -315,8 +389,10 @@ def ensure_running(dsn: str, home: Path | None = None) -> None:
 def status(home: Path | None = None) -> dict[str, object]:
     lay = layout(home)
     info: dict[str, object] = {"managed": lay.exists, "path": str(lay.root)}
+    if lay.exists:
+        info["data_version"] = data_major(lay)
     try:
-        bindir = find_bindir()
+        bindir = _bindir_for(lay)
         info["postgres_bin"] = str(bindir)
         info["running"] = running(lay, bindir) if lay.exists else False
     except LocalDbError as exc:
