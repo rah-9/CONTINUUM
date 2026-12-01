@@ -604,7 +604,7 @@ The audit also found correctness gaps: NUL bytes, submodules, non-UTF-8 names, c
 **Measured** (real session, Nov 2-17, 283k characters into 16,000; 24 known-answer questions written after the cut; a free OpenRouter model answers; two runs): topic memory with potion-base-8M **12/24, 12/24**; with MiniLM 9/24, 11/24; lexical digest 9/24, 10/24; the last 16,000 characters 2/24. Benchmark of 13 fact kinds, held out: 99.9% / 80.6% at 16k / 8k (lexical 100% / 82.5%): the topic memory keeps nearly the same facts and a reader understands it better.
 
 
-## D-054 — Reversible project setup without a running service
+## D-055 — Reversible project setup without a running service
 
 **Context.** `coding setup` wires four apps plus managed project instructions. Removing
 only the installed binary leaves hooks calling a missing command. A malformed last
