@@ -138,3 +138,44 @@ def test_deterministic():
     lines = _session()
     a = digest.build(lines, 9000, embedder=embed.FakeEmbedder())
     assert a == digest.build(lines, 9000, embedder=embed.FakeEmbedder())
+
+
+def test_semantic_pool_is_bounded_even_when_required_units_exceed_it(monkeypatch):
+    monkeypatch.setattr(semantic, 'POOL', 12)
+
+    class Recording(embed.FakeEmbedder):
+        batches: list[list[str]]
+
+        def __init__(self):
+            super().__init__()
+            self.batches = []
+
+        def embed(self, texts):
+            self.batches.append(list(texts))
+            return super().embed(texts)
+
+    model = Recording()
+    units = [digest.Unit(i, digest.MUST[i % len(digest.MUST)],
+                         f'Retain unique project decision config_{i} and value_{i}', i, 3.0)
+             for i in range(40)]
+    originals = list(units)
+    space = semantic._Space(model, 'newest project decisions', 4)
+    space.prepare(units)
+    assert [len(batch) for batch in model.batches] == [12, 1]
+    assert units == originals                         # no candidate was discarded
+    assert id(units[0]) in space.index                # oldest and newest are represented
+    assert id(units[-1]) in space.index
+    assert not space.failed
+
+
+def test_unembedded_unknowns_and_latest_requests_remain_eligible(monkeypatch):
+    monkeypatch.setattr(semantic, 'POOL', 3)
+    lines = [(i, f'#{i} USER: Store invoice_{i} under region_{i} in the CSV export.')
+             for i in range(1, 20)]
+    lines += [(20, '#20 OUTCOME UNKNOWN: critical_remote_write was interrupted'),
+              (21, '#21 USER: Keep newest_requirement enabled in release_config.')]
+    text = digest.build(lines, 12000, embedder=embed.FakeEmbedder())
+    assert 'critical_remote_write' in text
+    assert 'newest_requirement' in text
+    assert len(text) <= 12000
+    assert text == digest.build(lines, 12000, embedder=embed.FakeEmbedder())

@@ -15,12 +15,14 @@ Writes only project files, idempotently (re-running changes nothing):
   capture hooks for Codex, Gemini CLI and Cursor, merged with existing hooks (each app's
   own events, timeout units and matcher syntax).
 
-User-level files (``~/.codex/config.toml``) are never edited: the snippet is returned
-for the user to add. No database access is needed.
+``teardown`` removes the managed blocks and exact generated hook/server definitions.
+Both operations validate every affected file before changing any. User-level files
+(``~/.codex/config.toml``) are never edited. No database access is needed.
 """
 
 from __future__ import annotations
 
+import copy
 import json
 from importlib import resources
 from pathlib import Path
@@ -79,31 +81,41 @@ def agent_rules() -> str:
 
 def _managed(existing: str, block: str) -> str:
     """Replace the managed block, or append it; the rest of the file is untouched."""
-    body = f"{BEGIN}\n{block.strip()}\n{END}\n"
-    if BEGIN in existing and END in existing:
+    _validate_markers(existing)
+    body = f"{BEGIN}\n{block.strip()}\n{END}"
+    if BEGIN in existing:
         head, rest = existing.split(BEGIN, 1)
-        tail = rest.split(END, 1)[1].lstrip("\n")
+        tail = rest.split(END, 1)[1]
         return head + body + tail
-    sep = "" if not existing or existing.endswith("\n\n") else (
-        "\n" if existing.endswith("\n") else "\n\n")
-    return existing + sep + body
+    sep = "" if not existing or existing.endswith("\n") else "\n"
+    return existing + sep + body + "\n"
 
 
-def _write(path: Path, text: str, dry_run: bool) -> str:
-    old = path.read_text(encoding="utf-8") if path.exists() else None
-    if old == text:
-        return "unchanged"
-    if not dry_run:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-    return "created" if old is None else "updated"
+def _validate_markers(text: str) -> None:
+    begin, end = text.count(BEGIN), text.count(END)
+    if begin == end == 0 and "<!-- continuum:begin" not in text \
+            and "<!-- continuum:end" not in text:
+        return
+    if begin != 1 or end != 1 or text.index(BEGIN) > text.index(END) \
+            or text.count("<!-- continuum:begin") != 1 \
+            or text.count("<!-- continuum:end") != 1:
+        raise ValueError("malformed Continuum managed markers; fix them before setup/teardown")
+
+
+def _unmanaged(text: str) -> str:
+    _validate_markers(text)
+    if BEGIN not in text:
+        return text
+    head, rest = text.split(BEGIN, 1)
+    tail = rest.split(END, 1)[1]
+    return head + (tail[1:] if tail.startswith("\n") else tail)
 
 
 def _claude_settings(existing: dict[str, Any]) -> dict[str, Any]:
     hooks = existing.setdefault("hooks", {})
     for event in CLAUDE_HOOK_EVENTS:
         groups = hooks.setdefault(event, [])
-        present = any(HOOK_COMMAND in str(h.get("command", ""))
+        present = any(h.get("command") == HOOK_COMMAND and h.get("type") == "command"
                       for g in groups if isinstance(g, dict)
                       for h in g.get("hooks", []) if isinstance(h, dict))
         if not present:
@@ -120,7 +132,7 @@ def _app_settings(existing: dict[str, Any], spec: dict[str, Any]) -> dict[str, A
     hooks = existing.setdefault("hooks", {})
     for event in spec["events"]:
         groups = hooks.setdefault(event, [])
-        if any(spec["command"] in str(h.get("command", ""))
+        if any(spec["command"] == h.get("command") and h.get("type") == "command"
                for g in groups if isinstance(g, dict)
                for h in g.get("hooks", []) if isinstance(h, dict)):
             continue
@@ -138,60 +150,109 @@ def _cursor_settings(existing: dict[str, Any]) -> dict[str, Any]:
     hooks = existing.setdefault("hooks", {})
     for event in CURSOR_EVENTS:
         entries = hooks.setdefault(event, [])
-        if not any(CURSOR_COMMAND in str(h.get("command", "")) for h in entries
+        if not any(h.get("command") == CURSOR_COMMAND for h in entries
                    if isinstance(h, dict)):
             entries.append({"command": CURSOR_COMMAND, "timeout": HOOK_TIMEOUT})
     return existing
 
 
-def _load_json(path: Path) -> dict[str, Any]:
-    if not path.exists():
-        return {}
-    data = json.loads(path.read_text(encoding="utf-8") or "{}")
-    if not isinstance(data, dict):
-        raise ValueError(f"{path} is not a JSON object; fix it or remove it first")
-    return data
+JSON_FILES = (".claude/settings.json", *(s["file"] for s in APP_HOOKS.values()),
+              ".cursor/hooks.json", ".mcp.json")
+MANAGED_FILES = ("AGENTS.md", "CLAUDE.md", *JSON_FILES)
 
 
-def setup(repo: str, *, dry_run: bool = False) -> dict[str, Any]:
+def _validate_config(name: str, data: dict[str, Any]) -> None:
+    if name == ".mcp.json":
+        servers = data.get("mcpServers", {})
+        if not isinstance(servers, dict) or any(not isinstance(s, dict)
+                                                for s in servers.values()):
+            raise ValueError(f"{name}: mcpServers must be an object of server objects")
+        return
+    hooks = data.get("hooks", {})
+    if not isinstance(hooks, dict):
+        raise ValueError(f"{name}: hooks must be an object")
+    for event, entries in hooks.items():
+        if not isinstance(entries, list) or any(not isinstance(e, dict) for e in entries):
+            raise ValueError(f"{name}: hooks.{event} must be a list of objects")
+        handlers = entries
+        if name != ".cursor/hooks.json":
+            handlers = []
+            for group in entries:
+                nested = group.get("hooks", [])
+                if not isinstance(nested, list) or any(not isinstance(h, dict) for h in nested):
+                    raise ValueError(f"{name}: hooks.{event} handlers must be a list of objects")
+                handlers.extend(nested)
+        if any("command" in h and not isinstance(h["command"], str) for h in handlers):
+            raise ValueError(f"{name}: hook commands must be strings")
+
+
+def _preflight(repo: str) -> tuple[Path, dict[str, str | None], dict[str, dict[str, Any]]]:
     root = Path(repo).expanduser().resolve()
     if not root.is_dir():
         raise ValueError(f"{repo} is not a directory")
+    originals: dict[str, str | None] = {}
+    configs: dict[str, dict[str, Any]] = {}
+    for name in MANAGED_FILES:
+        path = root / name
+        if not path.resolve().is_relative_to(root):
+            raise ValueError(f"{name}: resolves outside the repository")
+        if path.is_symlink():
+            raise ValueError(f"{name}: managed files must not be symlinks")
+        if any(parent.exists() and not parent.is_dir()
+               for parent in path.parents if parent != root and parent.is_relative_to(root)):
+            raise ValueError(f"{name}: parent is not a directory")
+        text = path.read_text(encoding="utf-8") if path.exists() else None
+        originals[name] = text
+        if name in JSON_FILES:
+            data = json.loads(text) if text is not None else {}
+            if not isinstance(data, dict):
+                raise ValueError(f"{name} is not a JSON object; fix it first")
+            _validate_config(name, data)
+            configs[name] = data
+        elif text is not None:
+            _validate_markers(text)
+    return root, originals, configs
+
+
+def _apply(root: Path, originals: dict[str, str | None], plan: dict[str, str | None], *,
+           dry_run: bool) -> dict[str, str]:
     files: dict[str, str] = {}
+    for name, text in plan.items():
+        old = originals[name]
+        if old == text:
+            files[name] = "unchanged"
+            continue
+        files[name] = "removed" if text is None else "created" if old is None else "updated"
+        if not dry_run:
+            path = root / name
+            if text is None:
+                path.unlink()
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8")
+    return files
 
-    agents = root / "AGENTS.md"
-    old = agents.read_text(encoding="utf-8") if agents.exists() else ""
-    files["AGENTS.md"] = _write(agents, _managed(old, agent_rules()), dry_run)
 
-    claude = root / "CLAUDE.md"
-    old = claude.read_text(encoding="utf-8") if claude.exists() else ""
+def setup(repo: str, *, dry_run: bool = False) -> dict[str, Any]:
+    root, originals, configs = _preflight(repo)
+    plan: dict[str, str | None] = {}
+    plan["AGENTS.md"] = _managed(originals["AGENTS.md"] or "", agent_rules())
+    old = originals["CLAUDE.md"] or ""
+    if "@AGENTS.md" in old and BEGIN not in old:
+        plan["CLAUDE.md"] = old
+    else:
+        plan["CLAUDE.md"] = _managed(old, "Continuum rules for every model and chat: @AGENTS.md")
+    configs[".claude/settings.json"] = _claude_settings(configs[".claude/settings.json"])
+    for spec in APP_HOOKS.values():
+        configs[spec["file"]] = _app_settings(configs[spec["file"]], spec)
+    configs[".cursor/hooks.json"] = _cursor_settings(configs[".cursor/hooks.json"])
+    configs[".mcp.json"].setdefault("mcpServers", {}).setdefault(
+        "continuum", {"command": "continuum", "args": ["mcp"]})
+    for name, data in configs.items():
+        plan[name] = json.dumps(data, indent=2) + "\n"
+    files = _apply(root, originals, plan, dry_run=dry_run)
     if "@AGENTS.md" in old and BEGIN not in old:
         files["CLAUDE.md"] = "unchanged (already imports AGENTS.md)"
-    else:
-        files["CLAUDE.md"] = _write(claude, _managed(
-            old, "Continuum rules for every model and chat: @AGENTS.md"), dry_run)
-
-    settings_path = root / ".claude" / "settings.json"
-    settings = _claude_settings(_load_json(settings_path))
-    files[".claude/settings.json"] = _write(
-        settings_path, json.dumps(settings, indent=2) + "\n", dry_run)
-
-    for spec in APP_HOOKS.values():
-        path = root / spec["file"]
-        files[spec["file"]] = _write(
-            path, json.dumps(_app_settings(_load_json(path), spec), indent=2) + "\n",
-            dry_run)
-    cursor_path = root / ".cursor" / "hooks.json"
-    files[".cursor/hooks.json"] = _write(
-        cursor_path, json.dumps(_cursor_settings(_load_json(cursor_path)), indent=2) + "\n",
-        dry_run)
-
-    mcp_path = root / ".mcp.json"
-    mcp = _load_json(mcp_path)
-    mcp.setdefault("mcpServers", {}).setdefault(
-        "continuum", {"command": "continuum", "args": ["mcp"]})
-    files[".mcp.json"] = _write(mcp_path, json.dumps(mcp, indent=2) + "\n", dry_run)
-
     return {
         "repo": str(root), "dry_run": dry_run, "files": files,
         "codex": {"add_to_user_config": CODEX_SNIPPET,
@@ -204,3 +265,91 @@ def setup(repo: str, *, dry_run: bool = False) -> dict[str, Any]:
                  ".gemini/settings.json, .cursor/hooks.json and .mcp.json so every checkout "
                  "(and cloud container) gets the same behaviour"],
     }
+
+
+def _remove_hooks(data: dict[str, Any], events: tuple[str, ...], command: str,
+                  timeout: int, *, tool_events: set[str] | frozenset[str],
+                  matcher: str, extra: dict[str, Any]) -> None:
+    hooks = data.get("hooks", {})
+    changed = False
+    for event in events:
+        groups = hooks.get(event, [])
+        handler = {"type": "command", "command": command, "timeout": timeout,
+                   **extra.get(event, {})}
+        owned: dict[str, Any] = {"hooks": [handler]}
+        if event in tool_events:
+            owned["matcher"] = matcher
+        remaining = []
+        for group in groups:
+            if group == owned:
+                changed = True
+                continue
+            kept = [h for h in group.get("hooks", []) if h != handler]
+            if kept != group.get("hooks", []):
+                changed = True
+                group = {**group, "hooks": kept}
+            remaining.append(group)
+        if remaining != groups:
+            if remaining:
+                hooks[event] = remaining
+            else:
+                hooks.pop(event, None)
+    if changed and not hooks:
+        data.pop("hooks", None)
+
+
+def _remove_cursor(data: dict[str, Any]) -> None:
+    hooks = data.get("hooks", {})
+    changed = False
+    handler = {"command": CURSOR_COMMAND, "timeout": HOOK_TIMEOUT}
+    for event in CURSOR_EVENTS:
+        entries = hooks.get(event, [])
+        kept = [h for h in entries if h != handler]
+        if entries != kept:
+            changed = True
+            if kept:
+                hooks[event] = kept
+            else:
+                hooks.pop(event, None)
+    if changed and not hooks:
+        data.pop("hooks", None)
+        if data == {"version": 1}:
+            data.clear()
+
+
+def teardown(repo: str, *, dry_run: bool = False) -> dict[str, Any]:
+    """Remove only the project's managed rules and exact generated hook/server entries.
+
+    Custom commands, server definitions, user configuration and durable history stay.
+    No user-level files, database or model services are accessed.
+    """
+    root, originals, configs = _preflight(repo)
+    before = copy.deepcopy(configs)
+    plan: dict[str, str | None] = {}
+    for name in ("AGENTS.md", "CLAUDE.md"):
+        old = originals[name]
+        if old is not None and BEGIN in old:
+            text = _unmanaged(old)
+            plan[name] = text if text else None
+        else:
+            plan[name] = old
+    _remove_hooks(configs[".claude/settings.json"], CLAUDE_HOOK_EVENTS, HOOK_COMMAND,
+                  HOOK_TIMEOUT, tool_events=TOOL_EVENTS, matcher="*", extra={})
+    for spec in APP_HOOKS.values():
+        _remove_hooks(configs[spec["file"]], spec["events"], spec["command"], spec["timeout"],
+                      tool_events=spec["tool_events"], matcher=spec["matcher"], extra=spec["extra"])
+    _remove_cursor(configs[".cursor/hooks.json"])
+    mcp = configs[".mcp.json"]
+    servers = mcp.get("mcpServers", {})
+    if servers.get("continuum") == {"command": "continuum", "args": ["mcp"]}:
+        del servers["continuum"]
+        if not servers:
+            mcp.pop("mcpServers")
+    for name, data in configs.items():
+        plan[name] = originals[name] if data == before[name] else (
+            json.dumps(data, indent=2) + "\n" if data else None)
+    return {"repo": str(root), "dry_run": dry_run,
+            "files": _apply(root, originals, plan, dry_run=dry_run),
+            "next": ["customized project entries stay; review them before removing the binary",
+                     "remove any manually configured user-level MCP server or plugin separately",
+                     "history and PostgreSQL data are unchanged; run coding setup to reconnect"]}

@@ -16,6 +16,9 @@ Memory without a model, and free models only by default (D-049).
 - **Deadline enforced at the dispatch boundary; the same-key exemption is validated** (review by Codex). The rule now lives in the gateway and is re-checked immediately before invocation; a retry whose window closed is recorded `not_sent_retention_deadline` and the action stays unknown. `same_key_retry` is refused unless the action is unknown, idempotent, keyed and inside the deadline. The connector contract for `timeout_seconds` is stated in docs/04 §6.
 
 ### Added
+- **Reversible project wiring:** `continuum coding teardown [REPO] [--dry-run]` removes
+  managed rules and exact generated app hooks/MCP entries while preserving custom
+  settings and history. Setup/teardown require no database or model (D-055).
 - **Standalone skill `agent-continuity`** (`standalone-skills/`): a separate, sellable `SKILL.md` skill with a one-file, standard-library journal (user's own words, content-fingerprinted checks, effect ledger that blocks after a lost push or deploy). Independent of the `continuum` package, PostgreSQL and the MCP server; no change to Continuum's state, events or runtime.
 - **Session digest (no model):** Continuum's own extractive compression of the whole session: every user request and decision, then the most specific statements of each turn, without near-duplicates, across the whole timeline, each with its `[#N]`. Default when no model is configured; ~0.15 s for a 1M-character session; offline check 20/32, equal to the model-written memory.
 - **OpenRouter and any OpenAI-compatible server** as the memory model, with a built-in client (no extra package): `openrouter:<model>` (free `:free` models only unless `CONTINUUM_MEMORY_ALLOW_PAID=1`), `openai-compatible:<model>` with `CONTINUUM_MEMORY_API_BASE`.
@@ -37,6 +40,24 @@ Memory without a model, and free models only by default (D-049).
 - Unused code: two error classes, a lab-only runtime method, a manifest loader, an evidence helper, a lock property and two fault-injection helpers.
 
 ### Fixed
+- Lost-push reconciliation no longer ignores repository/configuration overrides or
+  unmodeled push options. These calls stay unknown without querying an unrelated
+  remote; only explicitly supported target-preserving flags are probed (D-047).
+  Shell wrappers, environment prefixes and compound calls also remain unresolved,
+  since proving an embedded push does not prove the whole call succeeded.
+  Implicit current/simple/upstream targets are derived only from unambiguous branch
+  configuration, including triangular push remotes. Ordinary `insteadOf` URL rewrites
+  remain supported; push-only rewrites, multiple/push URLs, custom remote push maps
+  and extra effects stay unknown instead of proving a different target.
+
+- Semantic enrichment now respects its 1,500-statement bound even when required
+  requests/decisions/unknown outcomes exceed it (D-053). Unembedded candidates
+  remain available to lexical selection and recall; no journal history is removed.
+
+- Project setup validates every affected configuration and managed marker before any
+  write, avoiding partial installation when a later config is malformed. Both setup
+  and teardown refuse managed paths outside the repository; custom hook command
+  substrings no longer incorrectly suppress hook installation (D-055).
 - The default free OpenRouter model (`nvidia/nemotron-3-nano-30b-a3b:free`) no longer exists (HTTP 404): the default is now `nvidia/nemotron-3.5-lightning:free` with two free fallbacks, and when all are gone a free model OpenRouter lists is used.
 - Commits written with a heredoc (`git commit -F - <<EOF`) were not recognised (1 of 24 on the real session); a test summary counting failures behind a pipe (`| tail`) was taken as a pass; long file paths were cut in tool lines.
 - A failure was never linked to the later success of a long command (the two were cut at different lengths); they are now matched on the full call.
@@ -47,6 +68,9 @@ Memory without a model, and free models only by default (D-049).
 - The digest could exceed its budget by its headings and cut the newest lines; every line and heading is now counted exactly.
 
 ### Changed
+- Memory now defaults to the local digest even when provider keys are set (D-051).
+  Set `CONTINUUM_MEMORY_MODEL=openrouter:` to explicitly opt into the built-in free
+  model and its free fallbacks; existing explicit model choices still work.
 - The default memory is the digest, or a free OpenRouter model when `OPENROUTER_API_KEY` is set. Claude Code's command is used only when chosen (`claude-cli:<model>`).
 - The model memory grows while it reads a backlog and is tightened once at the end; updates wait for about 3,000 new characters.
 

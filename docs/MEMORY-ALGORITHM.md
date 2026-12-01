@@ -222,6 +222,13 @@ drainer (one at a time, an OS file lock; deletes a spooled file only after its t
   after the batch (outside the transaction): each unresolved external `git push` is probed
     read-only (git ls-remote); remote branch == pushed commit -> ToolCallResolved applied
     with evidence (reconciler:git, D-047); anything else stays unknown
+    repository/configuration overrides, custom receive programs, push options, dry runs
+    and unknown flags are not probed: ignored options could change the effect or target
+    shell wrappers, environment prefixes and compound commands also remain unknown
+    explicit remote/refspecs, or safely derived current/simple/upstream defaults, are supported
+    remote mappings, ambiguous tracking, push URL/multiple-URL/pushInsteadOf/extra-effect
+    configuration and a failed configuration inspection leave the call unknown too
+    ordinary insteadOf URL rewrites are safe because both push and fetch use them
 transcript (turn end, catch-up): transcript.activity reads tool_use/tool_result (Claude Code,
   sidechains with their agent id), function_call/exec_command_end/patch_apply_end (Codex),
   functionCall/functionResponse (Gemini) -> the same records, so the live hooks and the
@@ -326,8 +333,7 @@ A model does that part, and its output is a labelled claim, never the source of 
 
 ```
 after each turn (detached process, OS lock per session; never on a hook's hot path):
-  model = CONTINUUM_MEMORY_MODEL  (unset: a free OpenRouter model if OPENROUTER_API_KEY
-                                   is set, else none)
+  model = CONTINUUM_MEMORY_MODEL  (unset or blank: none, even with API keys; D-051)
   if no model: stop                                   # the brief shows the digest (3.4c)
   new = events after the memory's up_to_seq
   lines = USER/ASSISTANT messages whole; TOOL <name> [status]: <input> => <result tail 300>;
@@ -382,7 +388,7 @@ and is searchable. Both are kept.
 
 ### 3.4c Session digest, no model (`digest`; D-049)
 
-When no model is configured (the default without an `OPENROUTER_API_KEY`), or before a
+When no model is configured (the default even with an `OPENROUTER_API_KEY`), or before a
 model has written its first memory, the brief leads with the session digest. It covers
 the whole session, not only the chat: what the user said and pasted, what the agent
 reported, and what the tools did (files changed, commits, pull requests, test and build
@@ -604,6 +610,12 @@ in [MEMORY-QUALITY.md](MEMORY-QUALITY.md).
   check registration). Every entry records its source (D-029).
 - **One active session per checkout.** Two unrelated tasks in one checkout share a session
   until it is closed; recall and the newest-wins rule keep this workable.
+
+Semantic resource bound (D-053): at most 1,500 candidate statements plus one focus
+vector are embedded per brief. Required units exceeding that pool are sampled across
+the timeline, including its ends; all unembedded units remain eligible for lexical
+selection and source-based recall. Full-journal reading and lexical scoring remain
+proportional to the history, so this is not a bound on total process memory.
 
 ---
 

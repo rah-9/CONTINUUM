@@ -16,7 +16,7 @@ spends money or calls a paid model.
 - hooks that journal what you ask and what the agent does (Claude Code, Codex, Gemini
   CLI, Cursor), so the memory exists even if the agent never writes notes
 - the session memory: Continuum's own digest (no model, offline, free) by default, or a
-  free model when you give it an OpenRouter key
+  free model when you explicitly select it and supply an OpenRouter key
 
 ## 1. Requirements
 
@@ -123,9 +123,9 @@ leaves your machine, nothing to pay. To have a model write the memory instead:
 
 | Choice | Setting (environment) | Cost |
 |---|---|---|
-| free OpenRouter models | `OPENROUTER_API_KEY=...` | free (`:free` models only; paid ones are refused unless `CONTINUUM_MEMORY_ALLOW_PAID=1`) |
+| free OpenRouter models | `CONTINUUM_MEMORY_MODEL=openrouter:` and `OPENROUTER_API_KEY=...` | free (`:free` models only; paid ones are refused unless `CONTINUUM_MEMORY_ALLOW_PAID=1`) |
 | a local model server (llama.cpp, LM Studio, Ollama, vLLM) | `CONTINUUM_MEMORY_MODEL=openai-compatible:<model>` and `CONTINUUM_MEMORY_API_BASE=http://localhost:8080/v1` | free, offline |
-| no model | `CONTINUUM_MEMORY_MODEL=digest` (the default without a key) | free, offline |
+| no model | `CONTINUUM_MEMORY_MODEL=digest` (the default, even with keys) | free, offline |
 
 **Recommended: memory organised by meaning.** A small local embedding model (not a
 language model: it writes nothing, runs on your CPU, costs nothing) lets the memory
@@ -152,9 +152,26 @@ repository. `continuum doctor` shows the mode and whether the key is set (never 
 | memory: `rate or daily limit reached` | a free tier's limit: the previous memory stays; it continues later |
 | hooks slow or failing | they never block the app: see `$CONTINUUM_HOME/hooks.log` (default `~/.continuum`) |
 
-To remove: `/plugin uninstall continuum` or `claude mcp remove continuum --scope user`,
-then `uv tool uninstall continuum`. Your data stays in PostgreSQL until you drop it
-(`continuum coding forget` erases a session).
+To disconnect a repository installed with `coding setup`, run these **before** removing
+the binary:
+
+```bash
+continuum coding teardown . --dry-run   # preview which project files would change
+continuum coding teardown .             # remove managed project rules, hooks and MCP entry
+```
+
+Teardown keeps your other hooks, settings, manual imports and customized Continuum
+commands/server definitions. Review any customized entries separately before removing
+the binary. Files containing only generated wiring are removed; empty directories may
+remain. Reconnect with `continuum coding setup .`.
+
+For a plugin or user-level MCP installation, also use `/plugin uninstall continuum`
+or `claude mcp remove continuum --scope user`, and remove the manually added Continuum
+section from Codex's user config if applicable. Then run `uv tool uninstall continuum`.
+Project setup/teardown need no database or model and validate all affected config files
+before writing; malformed JSON, invalid hook shapes or broken managed markers leave
+the project unchanged. Your history and PostgreSQL data stay until you explicitly
+erase them (`continuum coding forget` erases a session).
 
 ---
 

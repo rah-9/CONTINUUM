@@ -39,6 +39,11 @@ It works for any kind of coding, not only backend work: a frontend, data pipelin
 continuum coding setup .     # rules in AGENTS.md (+ CLAUDE.md), Claude Code hooks, .mcp.json
 ```
 
+Preview the same command with `--dry-run`. Setup validates every affected JSON file,
+hook structure and managed Markdown block before writing any project file; it refuses
+paths that lead outside the repository. It changes no user-level configuration and
+needs no database or model. Fix a reported malformed config or marker and rerun.
+
 For Codex, add the snippet it prints to `~/.codex/config.toml` (the MCP server plus
 `notify = ["continuum", "hook", "codex"]`). With the Claude Code plugin installed, its hooks
 come with the plugin. Then register the checks:
@@ -50,6 +55,16 @@ continuum coding checks list .
 ```
 
 Only people register checks. There is no MCP tool for it, so a model can't loosen the bar for "done". If a check's definition changes later, every task it verified needs re-verification, and the brief flags the change.
+
+To disconnect the repository, preview `continuum coding teardown . --dry-run`, then
+run `continuum coding teardown .` before uninstalling the binary. This removes the
+managed AGENTS/CLAUDE blocks and exact generated hooks/MCP server definition across
+Claude Code, Codex, Gemini CLI and Cursor. Other hooks, settings, manual imports and
+customized Continuum entries stay. Review customized entries and remove user-level
+MCP/plugin installations separately. Empty files containing only managed wiring are
+removed; directories can remain. History, checks and PostgreSQL data are untouched,
+and `coding setup` reconnects the repository. Teardown uses the same validation and
+dry-run rules as setup and works while the database is offline.
 
 Then add the rules from [`integrations/AGENT_RULES.md`](../integrations/AGENT_RULES.md) to your repository's `AGENTS.md` (Codex, Cursor and others) or `CLAUDE.md` (Claude Code). The rules tell every model to resume first and leave a trail.
 
