@@ -137,9 +137,26 @@ repository. `continuum doctor` shows the mode and whether the key is set (never 
 | memory: `rate or daily limit reached` | a free tier's limit: the previous memory stays; it continues later |
 | hooks slow or failing | they never block the app: see `$CONTINUUM_HOME/hooks.log` (default `~/.continuum`) |
 
-To remove: `/plugin uninstall continuum` or `claude mcp remove continuum --scope user`,
-then `uv tool uninstall continuum`. Your data stays in PostgreSQL until you drop it
-(`continuum coding forget` erases a session).
+To disconnect a repository installed with `coding setup`, run these **before** removing
+the binary:
+
+```bash
+continuum coding teardown . --dry-run   # preview which project files would change
+continuum coding teardown .             # remove managed project rules, hooks and MCP entry
+```
+
+Teardown keeps your other hooks, settings, manual imports and customized Continuum
+commands/server definitions. Review any customized entries separately before removing
+the binary. Files containing only generated wiring are removed; empty directories may
+remain. Reconnect with `continuum coding setup .`.
+
+For a plugin or user-level MCP installation, also use `/plugin uninstall continuum`
+or `claude mcp remove continuum --scope user`, and remove the manually added Continuum
+section from Codex's user config if applicable. Then run `uv tool uninstall continuum`.
+Project setup/teardown need no database or model and validate all affected config files
+before writing; malformed JSON, invalid hook shapes or broken managed markers leave
+the project unchanged. Your history and PostgreSQL data stay until you explicitly
+erase them (`continuum coding forget` erases a session).
 
 ---
 

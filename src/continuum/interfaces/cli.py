@@ -121,6 +121,10 @@ def build_parser() -> argparse.ArgumentParser:
                                        "and .mcp.json for a repository (idempotent)")
     su.add_argument("repo", nargs="?", default=".")
     su.add_argument("--dry-run", action="store_true")
+    td = csub.add_parser("teardown", help="remove managed project rules, hooks and MCP "
+                                          "wiring; preserve custom settings and history")
+    td.add_argument("repo", nargs="?", default=".")
+    td.add_argument("--dry-run", action="store_true")
     cpt = csub.add_parser("capture", help="record a chat message verbatim (for apps without "
                                           "hooks); text from the argument or stdin")
     cpt.add_argument("text", nargs="?")
@@ -280,13 +284,15 @@ def _main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(raw)
     args.argv = command
     configure_logging(args.log_level)
-    if args.cmd == "coding" and args.coding_cmd == "setup":  # files only, no database
-        from continuum.coding.install import setup
+    if args.cmd == "coding" and args.coding_cmd in ("setup", "teardown"):
+        # Project files only: disconnecting must work even when the database is down.
+        from continuum.coding.install import setup, teardown
 
         try:
-            _print(setup(args.repo, dry_run=args.dry_run))
+            operation = setup if args.coding_cmd == "setup" else teardown
+            _print(operation(args.repo, dry_run=args.dry_run))
         except (OSError, ValueError) as exc:
-            _print({"error": str(exc), "code": "setup_failed"})
+            _print({"error": str(exc), "code": f"{args.coding_cmd}_failed"})
             return 2
         return 0
     if args.cmd == "models":                       # files only, no database
