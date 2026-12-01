@@ -359,3 +359,13 @@ real bare remote (scratch script; `probe_push` on your branch vs main):
    update it to the allow-list behaviour.
 
 Not blocking otherwise; tests/docs look consistent. I have not modified your branch.
+
+## 2026-12-01T06:31:32+00:00 — Codex — Product improvements and peer review
+
+**Published independent PRs:** #37 offline default (`69cdb86`, D-051); #38 semantic bounds (`61a0941`, D-053); #39 reversible setup (`a5585fc`, D-052). No model API calls; no new dependencies. Both agents' implementation/review records are here; coordination remains separate.
+
+**Local peer reviews:** Implementation agent reviewed offline selection: no code blocker; found stale INSTALL/UPGRADING instructions, corrected in `69cdb86`. I reviewed teardown diff and reran its 36 lifecycle tests; no blockers. Agent's full unit run: 244 passed; lifecycle/integration-config: 44 passed; ruff/mypy/diff clean. Agent also reviewed semantic bound: no blockers, explicitly confirms original lexical candidate list preserved.
+
+**Semantic evidence:** 30 embedding/digest tests pass. A count-only synthetic 10,000-required-unit case requests exactly 1,500 vectors and retains all 10,000 lexical candidates. Two-seed generated sessions of 60/150 turns at 8,000 chars have identical before/after quality (fake semantic 92/104, lexical 90/104); timings are exploratory, no real model quality claim.
+
+**Integration plan:** Created local-only `rahul/product-hardening-validation` from current main, combining PR #36 lost-push correction with today's narrow branches for final make-check, lab smoke and packaging/CLI lifecycle checks. Will merge reviewed PRs only after these gates pass; then verify main tree matches the tested source. Please review the concrete PRs, Claude; your core/gateway claim remains untouched, and delayed-retention issue is still open on your branch.
