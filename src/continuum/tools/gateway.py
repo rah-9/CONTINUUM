@@ -20,6 +20,7 @@ Algorithm (one fenced transaction before dispatch, one after):
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any, Literal, NoReturn
 
 import jsonschema
@@ -62,6 +63,7 @@ from continuum.tools.manifest import (
     ToolAmbiguousFailure,
     ToolCleanFailure,
     ToolContext,
+    ToolManifest,
     ToolRegistry,
     ToolResult,
     TrustedTool,
@@ -81,6 +83,7 @@ OutcomeStatus = Literal[
 ]
 
 MAX_RESULT_CHARS = 4000
+NOT_SENT_DEADLINE = "not_sent_retention_deadline"
 
 
 @dataclass(frozen=True)
@@ -178,11 +181,21 @@ class ToolGateway:
         return self._dispatch(run, tool, action_id, attempt_no, idem_key, bound, actor)
 
     def dispatch_authorized(self, run: RunContext, action_id: str, *, actor: str,
-                            retry_reason: str | None = None) -> GatewayOutcome:
+                            retry_reason: str | None = None,
+                            same_key_retry: bool = False) -> GatewayOutcome:
         """Start a new attempt for an existing action already in an eligible state.
 
         Used by the reconciler (``unknown -> in_flight`` idempotent same-key retry)
-        and for human-authorized ``retry_at_risk`` actions.
+        and for human-authorized ``retry_at_risk`` / approved actions.
+
+        A write is refused (``blocked``) while any *other* effect of the run is
+        unresolved (I4), exactly as in :meth:`propose`. The one exception is a
+        ``same_key_retry``: re-sending an ``unknown`` action with its original key
+        inside the service's dedupe window adds no new effect, and gating it on
+        its unknown peers could leave two such actions blocking each other
+        forever. The exemption is not trusted: it is validated here (unknown
+        action, supported idempotency, the original key, deadline) and the
+        deadline is checked again immediately before invocation.
         """
         with self.store.read() as q:
             action = q.action(action_id)
@@ -190,17 +203,88 @@ class ToolGateway:
         if tool is None:
             return GatewayOutcome(status="rejected", tool_name=action.tool_name,
                                   action_id=action_id, code="unknown_tool")
+        blocker: str | None = None
+        invalid: str | None = None
+        deadline: datetime | None = None
         try:
             with self.store.run_tx(run.run_id, run.lease.fence) as tx:
                 action = tx.action(action_id)
-                attempt_no = self._start_attempt(tx, run, action, actor, retry_reason)
+                if same_key_retry:
+                    invalid, deadline = self._same_key_check(tx, tool.manifest, action)
+                elif tool.manifest.effect == "write":
+                    blocker = next((a.action_id for a in tx.actions(
+                        run.run_id, [s.value for s in UNRESOLVED_ACTION_STATUSES])
+                        if a.action_id != action_id), None)
+                if invalid is not None:
+                    tx.append(make_event(ActionRejected(
+                        action_id=None, tool_name=action.tool_name,
+                        code="same_key_retry_refused",
+                        reason=f"same-key retry of {action_id} refused: {invalid}",
+                        existing_action_id=action_id), actor=actor))
+                elif blocker is not None:
+                    tx.append(make_event(ActionRejected(
+                        action_id=None, tool_name=action.tool_name, code="blocked_unresolved",
+                        reason=f"authorized {action_id} waits: unresolved external effects "
+                               "must be reconciled first",
+                        existing_action_id=blocker), actor=actor))
+                else:
+                    attempt_no = self._start_attempt(tx, run, action, actor, retry_reason)
         except StaleOwnerError as exc:
             return GatewayOutcome(status="lease_lost", tool_name=action.tool_name,
                                   code="stale_owner", message=str(exc))
+        if invalid is not None:
+            return GatewayOutcome(status="rejected", tool_name=action.tool_name,
+                                  action_id=action_id, code="same_key_retry_refused",
+                                  message=invalid)
+        if blocker is not None:
+            return GatewayOutcome(status="blocked", tool_name=action.tool_name,
+                                  action_id=blocker, code="blocked_unresolved",
+                                  message=f"authorized {action_id} not dispatched: an earlier "
+                                          "effect is unresolved")
         self.faults.checkpoint("after_attempt_start_commit", run_id=run.run_id,
                                action_id=action_id, tool=action.tool_name)
         return self._dispatch(run, tool, action_id, attempt_no, action.idempotency_key,
-                              action.args_json, actor)
+                              action.args_json, actor, deadline=deadline)
+
+    # ---- same-key retry deadline (R5/R6) ----------------------------------------------
+
+    def same_key_deadline(self, m: ToolManifest, first_started: datetime | None
+                          ) -> datetime | None:
+        """Latest moment a same-key retry may *start*, or ``None`` for no expiry.
+
+        The retry may reach the service as late as ``timeout_seconds`` after it is
+        sent (the trusted connector's bound on acceptance), so the whole dispatch
+        must fit inside the documented retention, measured from the first attempt.
+        """
+        retention = m.idempotency.retention_seconds
+        if retention is None:
+            return None
+        assert first_started is not None
+        return first_started + timedelta(seconds=retention - m.timeout_seconds)
+
+    def same_key_retry_allowed(self, m: ToolManifest, action: ActionRow,
+                               first_started: datetime | None) -> bool:
+        if not m.idempotency.supported or not action.idempotency_key:
+            return False
+        if m.idempotency.retention_seconds is not None and first_started is None:
+            return False
+        deadline = self.same_key_deadline(m, first_started)
+        return deadline is None or self.clock.now() < deadline
+
+    def _same_key_check(self, tx: RunTx, m: ToolManifest, action: ActionRow
+                        ) -> tuple[str | None, datetime | None]:
+        """(reason refused or None, start deadline) for a same-key retry."""
+        if m.effect != "write":
+            return "not a write tool", None
+        if action.status != ActionStatus.UNKNOWN:
+            return f"action is {action.status.value}, not unknown", None
+        if not m.idempotency.supported or not action.idempotency_key:
+            return "tool has no idempotency key for this action", None
+        attempts = tx.attempts(action.action_id)
+        first = attempts[0].started_at if attempts else None
+        if not self.same_key_retry_allowed(m, action, first):
+            return "dedupe retention cannot cover the retry", None
+        return None, self.same_key_deadline(m, first)
 
     # ---- validation ------------------------------------------------------------------
 
@@ -403,7 +487,8 @@ class ToolGateway:
     # ---- dispatch and outcome -----------------------------------------------------------
 
     def _dispatch(self, run: RunContext, tool: TrustedTool, action_id: str, attempt_no: int,
-                  idem_key: str | None, bound: dict[str, Any], actor: str) -> GatewayOutcome:
+                  idem_key: str | None, bound: dict[str, Any], actor: str, *,
+                  deadline: datetime | None = None) -> GatewayOutcome:
         m = tool.manifest
         base = {"tool_name": m.name, "action_id": action_id}
         # Immediately before invocation: ownership + cancellation. If lost, the
@@ -415,6 +500,22 @@ class ToolGateway:
                                   message="ownership lost before dispatch", **base)
         self.faults.checkpoint("before_dispatch", run_id=run.run_id, action_id=action_id,
                                tool=m.name)
+        if deadline is not None and self.clock.now() >= deadline:
+            # A same-key retry whose dedupe window can no longer cover it is never sent.
+            # The action stays unknown: its *earlier* attempt is still ambiguous.
+            try:
+                with self.store.run_tx(run.run_id, run.lease.fence) as tx:
+                    tx.append(make_event(ActionAttemptAmbiguous(
+                        action_id=action_id, attempt_no=attempt_no,
+                        error_code=NOT_SENT_DEADLINE,
+                        message="not sent: the dedupe retention closed before dispatch; "
+                                "the earlier attempt remains ambiguous"), actor=actor))
+            except StaleOwnerError as exc:
+                return GatewayOutcome(status="lease_lost", code="stale_owner",
+                                      message=str(exc), **base)
+            return GatewayOutcome(status="unknown", code=NOT_SENT_DEADLINE,
+                                  message="same-key retry not sent: dedupe window closed",
+                                  **base)
         ctx = ToolContext(run_id=run.run_id, action_id=action_id, attempt_no=attempt_no,
                           milestone_id=None, idempotency_key=idem_key, workspace=run.workspace,
                           timeout_seconds=m.timeout_seconds)

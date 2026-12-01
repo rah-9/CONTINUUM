@@ -116,13 +116,15 @@ timeout_seconds: 20
 | Situation | Automatic action | Reason |
 |---|---|---|
 | Read-only request interrupted | Retry, if still authorized and freshness valid | No external write effect |
-| Idempotent write, documented key+retention still valid | Retry **same action/key/args**, or check first | Duplicate suppression is provided by service contract |
+| Idempotent write, documented key+retention still valid **for the whole retry** (`now + timeout_seconds < first attempt start + retention_seconds`) | Retry **same action/key/args**, or check first | Duplicate suppression is provided by service contract; a retry that could arrive after the window closes is not covered |
 | Authoritative query proves effect present | Mark confirmed with evidence | Positive result identifies the intended effect |
 | Query says absent, but write may still commit or query lags | **Stay unknown / needs_human** | Negative observation does not prove absence |
 | Query proves safe non-commit under explicit atomic/linearizable contract | Record safe-absence evidence; authorize new attempt | Only when connector test validates contract |
 | Opaque or irreversible write with ambiguous dispatch | Pause for human | Cannot safely infer result |
 | Clean rejection guaranteed before any effect | `failed_clean`, bounded retry permitted | No effect took place |
 | Provider idempotency TTL expired after unknown attempt | Pause or positive-query reconcile | Original key may no longer suppress repeats |
+
+**Same-key retry deadline.** The gateway owns the rule and enforces it twice: when the reconciler decides, and again immediately before invocation (after lease, cancellation and `before_dispatch`). If the window closed in between, the attempt is recorded ambiguous with `not_sent_retention_deadline` and the action stays `unknown` (then `needs_human`), never `failed_clean`, because its earlier attempt is still ambiguous. `dispatch_authorized(same_key_retry=True)` is refused (`same_key_retry_refused`) unless the action is `unknown`, the tool is a write with supported idempotency, the action has its original key, and the deadline holds. **Connector contract:** `timeout_seconds` is the trusted adapter's bound on when the service can still *accept* a request. A client-side timeout alone does not bound a request the service keeps processing; a connector whose service may accept later must declare a correspondingly shorter `retention_seconds`.
 
 **Not all idempotency claims are equal:** a repeated request can dedupe while an original request is still processing, or the service may have retention windows / specific error behavior. Manifest policy must mirror the actual connector's contract.
 
@@ -140,6 +142,7 @@ timeout_seconds: 20
 - `confirmed`: requires an external receipt/reference; action becomes confirmed with provenance `human_assisted`, milestone still independently verifies.
 - `abort`: marks skipped and halts required work; not a successful verified completion. On a run that already ended (cancelled, failed, completed) it only marks the action skipped: a terminal run's outcome is never rewritten. `retry_at_risk` on an ended run is refused.
 - `retry_at_risk`: explicitly opts into an action attempt that may duplicate, with warning recorded; never counted as automatically safe recovery.
+- An approved or at-risk action is dispatched only after reconciliation, and only while no **other** effect of the run is `in_flight`, `unknown` or `needs_human` (I4): the gateway refuses it with `blocked_unresolved` and it stays `authorized` until those are settled. The single exception is the reconciler's same-key idempotent retry of an `unknown` action inside its dedupe window, which adds no new effect.
 
 No implicit decision from model text. Protect local HTTP decision endpoint from arbitrary remote access; v1 is loopback only. On resume, process unresolved decisions **before** any new side-effecting action.
 

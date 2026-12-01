@@ -17,7 +17,6 @@ A "not found" from a lagging query is never treated as proof of absence.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import timedelta
 from typing import Any
 
 from continuum.core.clock import Clock
@@ -25,7 +24,7 @@ from continuum.core.events import ActionNeedsHuman, ActionReconciled, make_event
 from continuum.core.ledger import assert_transition
 from continuum.core.state import ActionStatus
 from continuum.core.store import ActionRow, Store
-from continuum.tools.gateway import RunContext, ToolGateway
+from continuum.tools.gateway import NOT_SENT_DEADLINE, RunContext, ToolGateway
 from continuum.tools.manifest import ToolManifest, ToolRegistry
 
 
@@ -105,19 +104,11 @@ class Reconciler:
         self._needs_human(run, action, reason, actor, report)
 
     def _within_retention(self, m: ToolManifest, action: ActionRow) -> bool:
-        if not m.idempotency.supported or action.idempotency_key is None:
-            return False
-        retention = m.idempotency.retention_seconds
-        if retention is None:
-            return True
+        """Same rule the gateway enforces again at dispatch (one source of truth)."""
         with self.store.read() as q:
             attempts = q.attempts(action.action_id)
-        if not attempts:
-            return False
-        first = attempts[0].started_at
-        # The key was first used at the first attempt; dedupe is only relied on
-        # strictly inside the documented window.
-        return self.clock.now() < first + timedelta(seconds=retention)
+        first = attempts[0].started_at if attempts else None
+        return self.gateway.same_key_retry_allowed(m, action, first)
 
     def _observe(self, run: RunContext, m: ToolManifest, action: ActionRow
                  ) -> dict[str, Any] | None:
@@ -139,16 +130,21 @@ class Reconciler:
     def _idempotent_retry(self, run: RunContext, action: ActionRow, actor: str,
                           report: ReconcileReport) -> None:
         outcome = self.gateway.dispatch_authorized(run, action.action_id, actor=actor,
-                                                   retry_reason="idempotent_same_key")
+                                                   retry_reason="idempotent_same_key",
+                                                   same_key_retry=True)
         report.retried.append(action.action_id)
         if outcome.status == "ok":
             report.confirmed.append(action.action_id)
-        elif outcome.status == "unknown":
-            # A second ambiguous outcome: stop automating and ask a human.
+        elif outcome.status == "unknown" or (outcome.status == "rejected"
+                                             and outcome.code == "same_key_retry_refused"):
+            # A second ambiguous outcome, or a retry the dedupe window can no longer
+            # cover: stop automating and ask a human.
             with self.store.read() as q:
                 fresh = q.action(action.action_id)
-            self._needs_human(run, fresh, "idempotent retry outcome also ambiguous", actor,
-                              report)
+            reason = ("dedupe retention closed before the retry could be sent"
+                      if outcome.code in (NOT_SENT_DEADLINE, "same_key_retry_refused")
+                      else "idempotent retry outcome also ambiguous")
+            self._needs_human(run, fresh, reason, actor, report)
         elif outcome.status != "failed_clean":
             report.still_unknown.append(action.action_id)
 
