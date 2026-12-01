@@ -623,6 +623,48 @@ requirement authority do not change. Below the limit the existing algorithm is u
 the full journal still grows with session length. This does not claim constant total
 memory or improved recall. Quality and source-preservation regressions remain required.
 
+## D-055 — Reversible project setup without a running service
+
+**Context.** `coding setup` wires four apps plus managed project instructions. Removing
+only the installed binary leaves hooks calling a missing command. A malformed last
+config also previously failed setup after earlier files had already changed.
+
+**Decision.**
+- `continuum coding teardown [REPO] [--dry-run]` disconnects project wiring without a
+  database or model. `coding setup` reconnects it. Neither touches user-level files,
+  registered checks, journal/spool data, model downloads or PostgreSQL history.
+- Both operations first read and validate every affected file: JSON objects and hook
+  structures, exactly paired managed markers, and repository-contained paths. Validation
+  failure writes nothing. Dry runs return the same file status plan without writes.
+  This is validation preflight, not a multi-file transaction against disk failures or
+  concurrent editors; stop and correct filesystem errors before rerunning.
+- Teardown removes the managed Markdown blocks and exact generated hook handler/MCP
+  server definitions. Unrelated handlers inside the same group, other configuration,
+  manual imports and customized Continuum entries remain. No substring command match
+  establishes ownership. Generated-only empty files can be removed; directories remain.
+- Custom project entries, separately installed plugins and manually configured
+  user-level MCP servers require separate review/removal before uninstalling the binary.
+  This intentionally avoids guessing ownership of a customized server or hook.
+- No new dependencies, MCP tools or runtime state transitions are introduced.
+
+## D-051 — Offline memory by default; model calls require explicit selection
+
+**Context.** The owner prefers economical local memory without an LLM. A provider key
+may exist for unrelated work; its presence must not silently send session content to a
+remote model. This supersedes D-049's automatic OpenRouter selection when a key exists.
+
+**Decision.** Unset or blank `CONTINUUM_MEMORY_MODEL` always selects the deterministic
+local digest; downloaded local embedding models continue to organize it offline. Keys
+and installed Claude/Codex tools never opt a session into model calls. Users may opt in
+with `CONTINUUM_MEMORY_MODEL=openrouter:` (the built-in free model and free fallbacks),
+an explicit `openrouter:<model>:free`, or another explicit supported backend. Merely
+selecting a backend does not call it during configuration/doctor inspection. Paid
+OpenRouter models remain refused without a separate explicit paid-model opt-in.
+
+**Compatibility.** Existing users relying on key-driven selection must explicitly set
+the memory model to retain model-written updates. No journal, prior model memory or
+session is erased. The digest is current and available without an API key or network.
+
 ---
 
 _Continuum is proprietary and confidential. © 2026 the Continuum copyright holder. All rights reserved. See [LICENSE](../LICENSE)._

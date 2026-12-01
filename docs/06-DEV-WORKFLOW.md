@@ -123,6 +123,19 @@ Done when: tests and type checks pass; docs and changelog updated if contracts c
 
 ## 5. Required CI/testing layers
 
+CI is opt-in: routine branch pushes and updates to open pull requests do not run
+`.github/workflows/ci.yml`. Run `make check` and `make lab-smoke` locally before
+review, then run **Actions → CI → Run workflow**, selecting the development branch,
+or `gh workflow run ci.yml --ref <branch>` once the workflow is on the default branch.
+Record the tested commit and results in the coordination log. A run on an earlier
+commit does not verify later changes. Dependency review runs only when a PR is opened,
+reopened, or marked ready for review, not on subsequent pushes. Dependabot's update
+configuration is removed; dependency updates are reviewed manually. Version-tag pushes
+(`v*`) still explicitly request the private release workflow; ordinary branch pushes
+never request a release. Until this change is merged, use `[skip ci]` in branch commits
+to suppress the old push/PR CI triggers. Required-check branch protection, if configured,
+may need a manually run check on the final commit before merging.
+
 - **Unit:** state transitions, operation key derivation, immutable argument conflicts, packet determinism, input fingerprints and budgeting.
 - **Property:** event replay equivalence, gapless sequence, idempotency key stability, duplicate-proposal safety.
 - **Integration:** gateway + PostgreSQL + fake adapters + mock services.

@@ -326,8 +326,7 @@ A model does that part, and its output is a labelled claim, never the source of 
 
 ```
 after each turn (detached process, OS lock per session; never on a hook's hot path):
-  model = CONTINUUM_MEMORY_MODEL  (unset: a free OpenRouter model if OPENROUTER_API_KEY
-                                   is set, else none)
+  model = CONTINUUM_MEMORY_MODEL  (unset or blank: none, even with API keys; D-051)
   if no model: stop                                   # the brief shows the digest (3.4c)
   new = events after the memory's up_to_seq
   lines = USER/ASSISTANT messages whole; TOOL <name> [status]: <input> => <result tail 300>;
@@ -382,7 +381,7 @@ and is searchable. Both are kept.
 
 ### 3.4c Session digest, no model (`digest`; D-049)
 
-When no model is configured (the default without an `OPENROUTER_API_KEY`), or before a
+When no model is configured (the default even with an `OPENROUTER_API_KEY`), or before a
 model has written its first memory, the brief leads with the session digest. It covers
 the whole session, not only the chat: what the user said and pasted, what the agent
 reported, and what the tools did (files changed, commits, pull requests, test and build
