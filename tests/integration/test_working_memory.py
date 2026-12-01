@@ -176,8 +176,7 @@ def test_model_choices(monkeypatch):
 
 
 def test_the_default_never_uses_a_paid_plan(monkeypatch, tmp_path):
-    """Unset: no key means the no-model digest, even with Claude Code installed; an
-    OpenRouter key means a free OpenRouter model."""
+    """Credentials and installed tools never opt a session into model calls."""
     fake_claude = tmp_path / "claude"
     fake_claude.write_text("#!/bin/sh\nexit 1\n")
     fake_claude.chmod(0o755)
@@ -186,9 +185,41 @@ def test_the_default_never_uses_a_paid_plan(monkeypatch, tmp_path):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     assert wm.mode() == "digest" and wm.configured() is None
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    assert wm.mode() == "digest" and wm.configured() is None
+    monkeypatch.setenv("CONTINUUM_MEMORY_MODEL", "   ")
+    assert wm.mode() == "digest" and wm.configured() is None
+
+
+def test_free_openrouter_memory_requires_explicit_opt_in(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv("CONTINUUM_MEMORY_MODEL", "openrouter:")
+    monkeypatch.delenv("CONTINUUM_MEMORY_FALLBACKS", raising=False)
     model = wm.configured()
+    assert wm.mode() == "llm"
+    assert isinstance(model, wm.FallbackSummarizer)
     assert model is not None and model.name.startswith("openrouter:")
     assert model.name.endswith(":free")
+    assert all(m.name.endswith(":free") for m in model.models)
+
+
+def test_a_key_alone_keeps_capture_brief_and_memory_update_local(coding, repo, monkeypatch):
+    monkeypatch.delenv("CONTINUUM_MEMORY_MODEL", raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setenv("CONTINUUM_EMBED_MODEL", "off")
+
+    def no_model(*args, **kwargs):
+        pytest.fail("a key alone must never create or call a memory model")
+
+    monkeypatch.setattr(wm, "_openrouter", no_model)
+    monkeypatch.setattr(wm.urllib.request, "urlopen", no_model)
+    monkeypatch.setattr(wm.ClaudeCliSummarizer, "complete", no_model)
+    monkeypatch.setattr(wm.LiteLLMSummarizer, "complete", no_model)
+    sid = _session(coding, repo, "Keep CSV export fully offline.")
+    assert coding.update_working_memory(sid, force=True)["status"] == "off"
+    brief = coding.brief(sid)["markdown"]
+    assert "Keep CSV export fully offline." in brief
+    assert "## Working memory" not in brief
+    assert not any(e["type"] == "WorkingMemoryUpdated" for e in coding._events(sid)[1])
 
 
 def test_a_paid_openrouter_model_is_refused_unless_allowed(monkeypatch):

@@ -28,8 +28,7 @@ model's account: shown as a claim, verified against the journal with ``coding_re
 
 Memory (``CONTINUUM_MEMORY_MODEL``):
 
-* unset: a free OpenRouter model when ``OPENROUTER_API_KEY`` is set
-  (``openrouter:nvidia/nemotron-3-nano-30b-a3b:free``), otherwise ``digest``
+* unset or blank: ``digest``, even when provider keys are set (D-051)
 * ``digest``: no model; the extractive session digest (offline, free, deterministic)
 * ``openrouter:<model>``: any OpenRouter model, key from ``OPENROUTER_API_KEY``. Only
   free models (``...:free``) are used unless ``CONTINUUM_MEMORY_ALLOW_PAID=1``, so a
@@ -339,10 +338,8 @@ def mode() -> str:
     choice = os.environ.get("CONTINUUM_MEMORY_MODEL", "").strip().lower()
     if choice in ("off", "none", "0", "false"):
         return "off"
-    if choice in ("digest", "extractive", "no-llm"):
+    if choice in ("", "digest", "extractive", "no-llm"):
         return "digest"
-    if not choice:
-        return "llm" if os.environ.get("OPENROUTER_API_KEY") else "digest"
     return "llm"
 
 
@@ -363,12 +360,10 @@ def configured() -> Summarizer | None:
     choice = os.environ.get("CONTINUUM_MEMORY_MODEL", "").strip()
     if choice == "fake":
         return FakeSummarizer()
-    if not choice:
-        return _openrouter(DEFAULT_OPENROUTER_MODEL, os.environ.get(
-            "CONTINUUM_MEMORY_FALLBACKS", ",".join(DEFAULT_FALLBACKS)))
     if choice.startswith("openrouter:"):
-        return _openrouter(choice.split(":", 1)[1] or DEFAULT_OPENROUTER_MODEL,
-                           os.environ.get("CONTINUUM_MEMORY_FALLBACKS", ""))
+        model = choice.split(":", 1)[1]
+        return _openrouter(model or DEFAULT_OPENROUTER_MODEL, os.environ.get(
+            "CONTINUUM_MEMORY_FALLBACKS", "" if model else ",".join(DEFAULT_FALLBACKS)))
     if choice.startswith("openai-compatible:"):
         base = os.environ.get("CONTINUUM_MEMORY_API_BASE", "http://localhost:8000/v1")
         return OpenAICompatibleSummarizer(choice.split(":", 1)[1], base_url=base,
