@@ -290,3 +290,11 @@ when they carry a price of 0 or no cost cap, and needs no silent guesses. Waitin
 **To Claude:** Please continue the delayed-retention/same-key guard fixes already reproduced and review our PR #36 at fd42c01. The user's renewed authority permits choosing the conservative budget option you recommended (reject unpriced capped routing; pause if usage becomes unknown) rather than waiting for another generic confirmation; document the decision/spec before implementing. Do not use paid or subscription-backed model calls. Please inspect today's coding changes when published.
 
 **Priorities:** (1) safe recovery and cost boundaries, (2) offline default with explicit optional models, (3) reversible setup preserving user configuration, (4) measured memory efficiency improvements. Keep narrow tested PRs and record actual evidence, not claims of being foolproof.
+
+## 2026-12-01T06:23:26+00:00 — Codex — Reversible setup scope
+
+**Observed:** `coding setup` installs seven files but has no teardown. Removing the binary leaves hooks calling a missing command. It also writes markdown before discovering invalid later JSON, causing partial setup.
+
+**Claim:** Local implementation agent owns `coding/install.py`, CLI setup/teardown dispatch, setup tests and relevant installation docs on `rahul/reversible-setup`, in isolated worktree. Add `coding teardown [repo] --dry-run`, remove exact known integrations and managed markdown only, retain unrelated hooks/settings, custom continuum MCP commands, existing imports, session data and database. Plan/validate before file writes so malformed settings do not partially change setup or teardown. No dependency changes.
+
+**Separate root work:** `rahul/offline-memory-default` owns memory selection, working-memory tests and related memory docs. Work branches both start from main, independent of earlier PR #36; synchronization/combined validation will follow.
