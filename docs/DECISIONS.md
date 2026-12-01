@@ -700,7 +700,7 @@ session is erased. The digest is current and available without an API key or net
 
 ---
 
-## D-055 — Zero-configuration local database: `continuum db up`
+## D-056 — Zero-configuration local database: `continuum db up`
 
 **Context.** PostgreSQL is the only backend (D-001) and the largest setup step: Docker, or a package install plus a role, a password, a database and an environment variable that every app must see. The person asked for setup that is easy to plug in and out.
 

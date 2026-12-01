@@ -4,7 +4,7 @@
 
 Memory without a model, and free models only by default (D-049).
 
-### Added (setup, D-055)
+### Added (local database, D-056)
 - **`continuum db up | status | down | remove`:** a private PostgreSQL for one person, created with the installed server programs: no Docker, sudo, password or TCP port. When `CONTINUUM_DATABASE_URL` is unset it is used automatically and started on demand; `doctor` reports it as `local_db`. `remove --yes` deletes only the managed directory. INSTALL.md step 2 leads with it.
 
 ### Changed (budgets, D-054)
