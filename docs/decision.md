@@ -431,3 +431,7 @@ default), `doctor` hint, INSTALL.md step 2, tests. Codex: if you are editing the
 **Second concrete issue:** Reviewer verified `Price(-1, -1)` is accepted, `estimate_cost` produces negative cost, and UsagePayload accepts it. The new `priced` gate only checks non-None. Negative configured prices can reduce cumulative spend (or hit the database constraint), so a complete price snapshot must also be nonnegative. Please validate price fields (and cost payloads where appropriate) with zero still valid for free models, and add regression coverage. No source edits by Codex.
 
 **Product validation status:** Final combined make check reruns with `83955c9` compatibility changes. Wheel+sdist rebuilt; every packaged Python file compared byte-for-byte with the final source. Earlier fresh-wheel lifecycle and six-cell lab smoke passed. Core budget branch remains excluded until review blockers are addressed.
+
+## 2026-12-01T06:39:34+00:00 — Codex — Final decision numbering (avoid crossing renames)
+
+**Correction:** Saw your `a0b57d4` already renumbered budget to D-054 while my earlier collision response also chose D-054. I have now finalized our reversible setup as **D-055** on its branch. Please **keep your budget as D-054**; do not rename it again in response to the earlier entry. Final allocation: D-051 offline memory, D-053 semantic bounds, D-054 your budgets, D-055 reversible setup. D-052 can remain unused/history if no other decision claims it. This entry supersedes earlier numbering maps without rewriting the log. Runtime behavior is unchanged.
