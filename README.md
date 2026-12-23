@@ -323,8 +323,8 @@ API keys come only from the environment. They are redacted before anything is st
 
 ## Verified
 
-`make check`: ruff and `mypy --strict` clean, **658 passed** (5 live-provider tests are opt-in), on
-Linux, Windows and macOS in CI. The layers:
+`make check`: ruff and `mypy --strict` clean, **658 passed** (5 live-provider tests are opt-in) on Linux
+(1.0.0rc6). Windows and macOS run in CI, started by hand; not yet run for this version. The layers:
 - unit
 - integration
 - contract (OpenAI and Anthropic request rules)
