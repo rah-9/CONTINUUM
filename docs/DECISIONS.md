@@ -683,6 +683,60 @@ OpenRouter models remain refused without a separate explicit paid-model opt-in.
 the memory model to retain model-written updates. No journal, prior model memory or
 session is erased. The digest is current and available without an API key or network.
 
+## D-056 — One command, no choices: automatic database and user-level wiring
+
+**Context.** The owner wants a client to install once and have every coding agent work, with
+nothing to choose. Until now a client had to run PostgreSQL, export a URL, choose package
+extras, download a model, run `coding setup` in every repository and paste a Codex snippet.
+Two failures followed from that design. Apps start hooks and MCP servers with a cleaned
+environment, so an exported URL does not reliably arrive. And apps opened from a dock have no
+shell `PATH`, so a bare `continuum` is not found.
+
+**Research (2026-12-23).**
+- *Handoff Debt* (arXiv 2606.02875; read in full text): across 2,172 takeover runs, a successor
+  given the predecessor's context used 20-59% fewer agent events and 42-63% fewer prompt tokens
+  than one given only the repository. Solved rates changed less. A raw trace is informative but
+  unbounded; compact artifacts are the practical middle. This supports the bounded brief, and
+  producing it as part of the workflow rather than on request.
+- *MemCollab* (arXiv 2603.23234; abstract): naively moving one model's memory to another can
+  hurt, because it carries that model's habits. This supports keeping observed facts and the
+  user's own words apart from agent claims.
+- *ESAA-Conversational* (arXiv 2606.23752) and *Portable Agent Memory* (arXiv 2605.11032), search
+  summaries only: event-sourced memory shared between coding agents, and portable memory with
+  provenance, exist elsewhere. **Shared memory alone is not unique.** In that one search we found
+  no work that also refuses to repeat an external action whose outcome is unknown, across apps.
+- App formats: Microsoft's `vscode-docs`, the typed `@opencode-ai/plugin` 1.19 package, Gemini
+  CLI's packaged docs, the Codex program itself, and for Antigravity a community manual citing
+  the official page.
+
+**Decision.**
+- `continuum connect` sets up the database, the embedding model and every installed app at user
+  level; `disconnect` removes exactly that; `handoff` copies the brief for chats that cannot run
+  local programs. `coding setup` stays for wiring that must travel with a repository.
+- **Database.** An explicit URL wins. Otherwise the choice is made once and stored in
+  `$CONTINUUM_HOME/database.json`. An installation from before that file is never moved to an
+  empty database: if its server is down, that is an error. A first use without a server creates
+  a private PostgreSQL 16 from bundled binaries: `127.0.0.1`, a random SCRAM password, sockets
+  off. PostgreSQL stays the only store, so triggers, row-level security, search and tests are
+  unchanged; a second engine such as SQLite would have needed all of them twice.
+- **Dependencies.** `pixeltable-pgserver` (Apache-2.0; PostgreSQL binaries as wheels for Linux
+  glibc, macOS and Windows) for its binaries only: its own server manager uses `trust`
+  authentication. `mcp`, `model2vec` and `numpy` become normal dependencies, because an install
+  without them is not the product; the old extra names remain, empty. Alpine (musl) has no
+  wheel, so installation fails there.
+- **Duplicates.** Hooks written by `connect` carry `--user`. The same payload reported by a
+  repository's own hooks within 10 s is kept once; the same installation repeating a payload is
+  a real repetition and is kept. A refusal is given to every caller.
+- **No remote endpoint.** ChatGPT connects only to MCP servers on the public internet. That
+  needs hosting, sign-in and a new threat model, which AGENTS.md excludes from v1. It is the
+  owner's decision, not a default.
+
+**Verified** on Linux with the real programs and a local stand-in for the vendors' AI services:
+OpenCode 1.19.6, Claude Code 2.1.357, Codex 0.180.0 and Gemini CLI 0.74.1, installed from the
+wheel by an ordinary user. Work in OpenCode reached Claude Code, then Codex, then Gemini. Not
+verified: Windows, macOS, and the Cursor, VS Code, Antigravity, Windsurf and Claude Desktop
+programs.
+
 ---
 
 _Continuum is proprietary and confidential. © 2026 the Continuum copyright holder. All rights reserved. See [LICENSE](../LICENSE)._

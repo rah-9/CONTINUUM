@@ -20,6 +20,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from continuum import __version__
 from continuum.core.errors import (
     AlreadyOwnedError,
     ContinuumError,
@@ -76,7 +77,7 @@ def _is_loopback(host: str | None) -> bool:
 
 
 def create_app(sdk: Continuum) -> FastAPI:
-    app = FastAPI(title="Continuum (local)", version="0.7.0")
+    app = FastAPI(title="Continuum (local)", version=__version__)
 
     @app.middleware("http")
     async def loopback_only(request: Request, call_next: Any) -> Any:

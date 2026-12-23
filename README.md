@@ -1,6 +1,6 @@
 # Continuum
 
-Continuum keeps an AI agent's work **outside the chat**, so you can switch models, versions, vendors or chats without losing it and without paying for the work twice. Version **1.0.0rc3**. It does two things:
+Continuum keeps an AI agent's work **outside the chat**, so you can switch models, versions, vendors or chats without losing it and without paying for the work twice. Version **1.0.0rc6**. It does two things:
 
 1. **Coding continuity.** Switch from Opus 4.8 to Opus 5.5, from GPT-5.6 to GPT-6.1, from Claude Code to Codex, or from your laptop to a cloud container, mid-task. The next model gets:
    - **what you asked**, in your own words, from every earlier chat and app, including what you pasted (errors, diffs, tables, logs, understood by type) and your screenshots. Messages you rewound or edited away are not treated as current
@@ -10,7 +10,7 @@ Continuum keeps an AI agent's work **outside the chat**, so you can switch model
    - what was **decided**, and the last agent's report
    - what is **missing or changed** since
 
-   It does not need to re-read the codebase. This works even if the previous agent never used Continuum and its chat ended without warning, because your app's hooks (Claude Code, Codex, Gemini CLI, Cursor) record the conversation and every tool call. If a push, deploy or other external action lost its result, new external actions are **blocked until a person checks**, so nothing is done twice.
+   It does not need to re-read the codebase. This works even if the previous agent never used Continuum and its chat ended without warning, because your app's hooks (Claude Code, Codex, Gemini CLI, Cursor, OpenCode, VS Code) record the conversation and every tool call. If a push, deploy or other external action lost its result, new external actions are **blocked until a person checks**, so nothing is done twice.
 2. **Runtime continuity.** Long-running agent tasks keep their verified milestones and a ledger of external effects. After a crash, timeout or model switch, valid work is reused, and an uncertain side effect is reconciled **before** any new write. Nothing is sent twice.
 
 Continuum's default memory uses **no LLM**. Memory is your own words (captured by your app's hooks), what the agent did (recorded by the app, file changes observed by Continuum), what the working agent records (decisions, next steps) and facts Continuum observes (git, check results). Plain code assembles them, so there is no extra model cost. The algorithm and its scenario matrix: [`docs/MEMORY-ALGORITHM.md`](docs/MEMORY-ALGORITHM.md).
@@ -182,42 +182,24 @@ app's documented hook payloads. The GPT → Claude runbook is in
 
 ## Quickstart
 
-**Let your coding agent install it.** Tell Claude Code (or any agent with a shell):
-
-> Install the Continuum MCP server from https://github.com/rah-9/CONTINUUM by following
-> its INSTALL.md, then check it with `continuum doctor`.
-
-[`INSTALL.md`](INSTALL.md) is written so an agent can run every step and check each one.
-In Claude Code the plugin is two commands: `/plugin marketplace add rah-9/CONTINUUM`, then
-`/plugin install continuum@continuum`; the MCP server alone is one:
-`claude mcp add continuum --scope user -e CONTINUUM_DATABASE_URL="$CONTINUUM_DATABASE_URL" -- continuum mcp`.
-
-By hand:
-
-**The only service is PostgreSQL 14+.** There is no Continuum server to run. The CLI, SDK and MCP server are short-lived processes that share the database.
-
 ```bash
-# 1. PostgreSQL (local, Docker, or hosted)
-docker run -d --name continuum-pg -p 5432:5432 -e POSTGRES_USER=continuum \
-  -e POSTGRES_PASSWORD=continuum -e POSTGRES_DB=continuum postgres:16
-export CONTINUUM_DATABASE_URL=postgresql://continuum:continuum@localhost:5432/continuum
-
-# 2. Install (Linux, macOS, Windows) and check
-uv tool install "continuum[mcp,semantic-lite] @ git+https://github.com/rah-9/CONTINUUM"   # or: pipx install …
-continuum models pull     # once: the embedding model that organises the memory (~30 MB, offline after)
-continuum doctor
-
-# 3. Once per repository: rules (AGENTS.md + CLAUDE.md), .mcp.json, and capture hooks
-#    for Claude Code, Codex, Gemini CLI and Cursor (each in its own format). Commit them.
-continuum coding setup .
-#    and the commands that prove work is done (only a human registers these)
-continuum coding checks add . tests --actor you -- pytest -q
-
-# 4. Codex: add the MCP snippet `setup` printed to ~/.codex/config.toml, then trust the
-#    new hooks once with /hooks. Other MCP clients: integrations/README.md
+uv tool install --python 3.12 "git+https://github.com/rah-9/CONTINUUM"
+continuum connect
 ```
 
-Tables are created automatically on first use.
+`connect` sets up the database, the memory and every AI app it finds on the computer. There is
+nothing to choose and nothing to repeat per project. Or tell your coding agent: *"Install
+Continuum from https://github.com/rah-9/CONTINUUM by following its INSTALL.md."* Details,
+what is recorded, and removal: [`INSTALL.md`](INSTALL.md).
+
+Optional, for a proof that work is done: a person registers the project's check command.
+
+```bash
+continuum coding checks add . tests --actor you -- pytest -q
+```
+
+A team that wants the wiring inside the repository (for cloud containers) runs
+`continuum coding setup .` and commits the files.
 
 ## Coding continuity: what the next model gets
 
@@ -307,8 +289,9 @@ These invariants hold everywhere (`AGENTS.md`):
 
 | | |
 |---|---|
-| **MCP clients** | Claude Code (plugin + skill + hooks), Cursor, VS Code, Codex CLI, Windsurf, Gemini CLI, Cline, Claude Desktop, JetBrains, Zed: one stdio command, `continuum mcp` |
-| **Capture** (chat and every tool call) | Claude Code (`.claude/settings.json`, or the plugin), Codex (`.codex/hooks.json`), Gemini CLI (`.gemini/settings.json`) and Cursor (`.cursor/hooks.json`), all installed by `continuum coding setup`; any app with JSON hooks (`continuum hook <app>`); others: `continuum coding import <transcript>`. Inside and outside git |
+| **Apps** | `continuum connect` wires Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Antigravity, VS Code, Windsurf and Claude Desktop. Any other MCP client: a stdio server with command `continuum`, argument `mcp`. How each was tested: [`integrations/README.md`](integrations/README.md) |
+| **Chats in a browser** (ChatGPT, Gemini, ...) | they cannot reach programs on your computer: `continuum handoff` copies the memory to paste |
+| **Capture** (chat and every tool call) | by the apps' own hooks. Any app with JSON hooks can call `continuum hook <app>`; others: `continuum coding import <transcript>`. Inside and outside git |
 | **Open-source and local models** | Coding continuity needs no model calls of its own, so any model works through the app that runs it (Claude Code, Codex, Gemini CLI, Cursor, or any app with JSON hooks or MCP) |
 | **Another checkout** | a subdirectory, a re-clone, a cloud container: found by git top level, then by remote + branch |
 | **Agents without MCP** | the same protocol via the CLI (`continuum coding …`) |
@@ -324,7 +307,7 @@ The 22 MCP tools are:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `CONTINUUM_DATABASE_URL` | `postgresql://continuum:continuum@localhost:5432/continuum` | the database (the only service) |
+| `CONTINUUM_DATABASE_URL` | unset: chosen by `continuum connect` | a PostgreSQL 14+ you run or host |
 | `CONTINUUM_DB_SCHEMA` | `public` | schema; lower-case identifier |
 | `CONTINUUM_HOME` | `~/.continuum` | run workspaces, the hook spool, deny lists, snapshots of folders outside git, `hooks.log` |
 | `CONTINUUM_CONFIG_DIR` | `./config` if it has `tasks/`, else `~/.continuum/config` | pre-registered tasks, `models.yaml` |
@@ -340,7 +323,7 @@ API keys come only from the environment. They are redacted before anything is st
 
 ## Verified
 
-`make check`: ruff and `mypy --strict` clean, **536 passed** (5 live-provider tests are opt-in), on
+`make check`: ruff and `mypy --strict` clean, **658 passed** (5 live-provider tests are opt-in), on
 Linux, Windows and macOS in CI. The layers:
 - unit
 - integration

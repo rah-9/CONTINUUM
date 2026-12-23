@@ -6,8 +6,9 @@ chosen, and how a repository is recognised. It also lists every scenario this ha
 tested against, and the ones it cannot handle. The rules here are normative for
 `src/continuum/coding/` (docs/02 §10, D-035, D-036).
 
-**No LLM is involved anywhere.** Every step below is deterministic code: git, the database,
-string matching. The only model cost of a handoff is the next model reading the brief,
+**By default no LLM is involved.** Every step below is deterministic code: git, the database,
+string matching, and a small local embedding model that groups lines by topic. The one
+exception is opt-in: a model-written working memory (§3.4b, D-048, D-051). The only other model cost of a handoff is the next model reading the brief,
 about 1–3k tokens.
 
 ## 1. Principles

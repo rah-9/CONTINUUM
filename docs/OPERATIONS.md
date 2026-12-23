@@ -35,17 +35,12 @@ Because state lives only in PostgreSQL, these processes are interchangeable. A r
 
 ## How the MCP connection works
 
-1. You register the server once in your agent. Examples:
-   - `claude mcp add continuum -- continuum mcp`
-   - `.cursor/mcp.json`
-   - `~/.codex/config.toml`
-   
-   See `integrations/README.md` for every client.
+1. `continuum connect` registers the server in every app it finds (`integrations/README.md`).
 2. When the agent starts, it **spawns `continuum mcp` as a child process**. The two talk MCP (JSON-RPC 2.0) over the child's stdin and stdout. No network port is opened. Logs go to stderr, so they never corrupt the protocol stream.
-3. On startup the server runs `db-init` (idempotent), loads the pre-registered tasks from `CONTINUUM_CONFIG_DIR` and advertises 20 tools (8 for tasks, 12 for coding continuity) with instructions for the agent.
+3. On startup the server runs `db-init` (idempotent), loads the pre-registered tasks from `CONTINUUM_CONFIG_DIR` and advertises 22 tools (8 for tasks, 14 for coding continuity) with instructions for the agent.
 4. When the agent calls `run_task`, the server process runs the task's step loop. It acquires the run lease, calls models and trusted tools through the gateway, and verifies milestones. It returns when the run completes or pauses for a human.
 5. When the agent calls `coding_resume`, the server observes the repository (five git calls, about 165 ms on a 20k-file repo), reads the session journal and returns a compact Markdown brief of about 1–3k tokens. No LLM is called; the only model cost of a handoff is the next model reading the brief.
-6. Separately, the app's **hooks** run `continuum hook <app>` as short-lived processes: on each prompt and turn end they journal the conversation, and at session start (Claude Code) they print the brief into the new chat. A hook waits at most 3 s for the database (`CONTINUUM_DB_TIMEOUT_SECONDS` overrides it) and logs failures to `$CONTINUUM_HOME/hooks.log`. It exits 0; the one exception is refusing a tool call for an app whose JSON refusal format is unknown, where it exits 2 (D-045). `CONTINUUM_HOOKS=off` disables them.
+6. Separately, the app's **hooks** run `continuum hook <app>` as short-lived processes: on each prompt and turn end they journal the conversation, and at session start they give the brief to the app, which puts it into the new chat. A hook waits at most 3 s for the database (`CONTINUUM_DB_TIMEOUT_SECONDS` overrides it) and logs failures to `$CONTINUUM_HOME/hooks.log`. It exits 0; the one exception is refusing a tool call for an app whose JSON refusal format is unknown, where it exits 2 (D-045). `CONTINUUM_HOOKS=off` disables them.
 7. When the agent session ends, the child process exits. The run's and the coding session's state remain in PostgreSQL.
 
 In cloud agent containers, the same applies inside the container. Point `CONTINUUM_DATABASE_URL` at a PostgreSQL that outlives the container, set as a secret, and install Continuum in the environment's setup script (`integrations/cloud/setup.sh`). See `integrations/README.md` §4.
@@ -56,7 +51,7 @@ Human decisions never travel over MCP. For those, the agent calls `pending_decis
 
 | Variable | Default | Notes |
 |---|---|---|
-| `CONTINUUM_DATABASE_URL` | `postgresql://continuum:continuum@localhost:5432/continuum` | |
+| `CONTINUUM_DATABASE_URL` | unset | a PostgreSQL 14+ you run or host. Unset: the choice in `$CONTINUUM_HOME/database.json`, made once: the earlier default server on `localhost:5432` if it answers, else a private bundled PostgreSQL 16 (random password, `127.0.0.1` only, data in `$CONTINUUM_HOME/postgres`; as root in `/var/lib/continuum`). It starts when needed and keeps running; `continuum disconnect` stops it |
 | `CONTINUUM_DB_SCHEMA` | `public` | one schema per environment or test |
 | `CONTINUUM_HOME` | `~/.continuum` | run workspaces, blobs, mock-service state (per user, so an IDE can start the server from any directory) |
 | `CONTINUUM_CONFIG_DIR` | `./config` if it has `tasks/`, else `~/.continuum/config` | pre-registered tasks and `models.yaml` |

@@ -2,7 +2,7 @@
 
 This document explains the repository file by file and follows the work from "nothing is
 installed" to "the run is completed" (or "the next model has continued the work"). It describes
-version **1.0.0rc5** (`pyproject.toml`), database schema version **8**.
+version **1.0.0rc6** (`pyproject.toml`), database schema version **8**.
 
 It is a **descriptive map**, not a specification. The rules are in [AGENTS.md](AGENTS.md) and
 [docs/](docs/00-README.md); the normative architecture is
@@ -121,24 +121,30 @@ has its own tables and its own event types.
 
 ### 3.1 Use it (installed)
 
-| # | Step | Command | What happens in the code |
-|---|---|---|---|
-| 1 | Start PostgreSQL 14+ | `docker run -d --name continuum-pg -p 5432:5432 -e POSTGRES_USER=continuum -e POSTGRES_PASSWORD=continuum -e POSTGRES_DB=continuum postgres:16` | The only service |
-| 2 | Point to it (optional for the local default) | `export CONTINUUM_DATABASE_URL=postgresql://continuum:continuum@localhost:5432/continuum` | Read by `interfaces/settings.py` |
-| 3 | Install | `uv tool install "continuum[mcp,semantic-lite] @ git+https://github.com/rah-9/CONTINUUM"` | Installs the `continuum` and `continuum-lab` commands |
-| 4 | Optional: local embedding model | `continuum models pull` | `coding/embed.py` downloads it once; offline afterwards |
-| 5 | Check | `continuum doctor` | `sdk.Continuum.doctor()` reports database, schema, memory, tasks and models as JSON |
-| 6 | Create tables (optional) | `continuum db-init` | Other commands create or upgrade tables on first use (`Store.ensure_schema`) |
+```bash
+uv tool install --python 3.12 "git+https://github.com/rah-9/CONTINUUM"
+continuum connect
+```
 
-`doctor` lists the models `A`, `B` and `C` as not deployable in a fresh checkout. That is intended:
-`config/models.yaml` ships placeholders, and only live task runs need real models.
+`connect` (`interfaces/setup_cli.py`) does three things, without asking:
+
+1. **Database** (`interfaces/database.py`): `CONTINUUM_DATABASE_URL` if set; else the choice stored
+   in `$CONTINUUM_HOME/database.json`; else, once, the documented local server if it answers;
+   else a private PostgreSQL from bundled binaries. Any later command starts it when needed.
+2. **Memory:** downloads the small local embedding model.
+3. **Apps** (`coding/connect.py`): finds the installed apps and writes the MCP server and the hooks
+   into each app's user-level settings.
+
+`continuum doctor` checks the result. It lists the models `A`, `B` and `C` as not deployable in a
+fresh checkout. That is intended: only live task runs need real models.
 
 ### 3.2 Start each entry point
 
 | I want to… | Command |
 |---|---|
-| connect a repository to all supported coding apps | `continuum coding setup .` (preview with `--dry-run`, undo with `continuum coding teardown .`) |
-| add only the MCP server to Claude Code | `claude mcp add continuum --scope user -e CONTINUUM_DATABASE_URL="$CONTINUUM_DATABASE_URL" -- continuum mcp` |
+| connect every app on this computer | `continuum connect` (undo with `continuum disconnect`) |
+| put the wiring into a repository, for a team or a container | `continuum coding setup .` (preview with `--dry-run`, undo with `continuum coding teardown .`) |
+| continue in a chat without local tools (ChatGPT) | `continuum handoff`, then paste |
 | install the Claude Code plugin | `/plugin marketplace add rah-9/CONTINUUM`, then `/plugin install continuum@continuum` |
 | register a check that proves work is done (a person only) | `continuum coding checks add . tests --actor you -- pytest -q` |
 | see what the next model will see | `continuum coding brief --repo .` |
@@ -147,13 +153,12 @@ has its own tables and its own event types.
 | start the loopback HTTP API | `continuum serve --port 8765` |
 | start the MCP server by hand | `continuum mcp` (normally the coding app starts it) |
 
-Codex also needs the printed MCP snippet in `~/.codex/config.toml`, and its new hooks must be trusted
-once with `/hooks`.
+Codex asks once to trust the new hooks (`/hooks`).
 
 ### 3.3 Develop it
 
 ```bash
-make install          # uv venv in .venv with extras dev, http, mcp, live
+make install          # uv venv in .venv with extras dev, http, live
 make db               # continuum db-init
 createdb continuum_test   # the tests use a separate database (see tests/conftest.py)
 make check            # ruff + mypy --strict + all tests
@@ -407,10 +412,13 @@ sequenceDiagram
 
 ### 6.1 One-time setup
 
-`continuum coding setup .` (`coding/install.py`) validates everything first, then writes managed blocks
-in `AGENTS.md` and `CLAUDE.md`, hooks in `.claude/settings.json`, `.codex/hooks.json`,
-`.gemini/settings.json` and `.cursor/hooks.json`, and the server in `.mcp.json`. It needs no database,
-can be repeated safely and keeps your own settings. A person then registers checks.
+`continuum connect` (`coding/connect.py`), once per computer. Other settings and customised entries
+stay; a file it cannot parse is reported and left alone; hook commands use the absolute path.
+
+`continuum coding setup .` (`coding/install.py`) puts the same wiring and the agent rules into one
+repository. When both are active, `spool.already_reported` keeps each event once.
+
+A person may then register checks.
 
 ### 6.2 Each hook call (the hot path, `coding/hooks.py`)
 
@@ -623,7 +631,7 @@ All of them call the same `Continuum` class in `interfaces/sdk.py`.
 
 | Group | Commands |
 |---|---|
-| Setup | `db-init`, `doctor`, `models pull`, `models list` |
+| Setup | `connect`, `disconnect`, `handoff`, `doctor`, `db-init`, `models pull`, `models list` |
 | Runs | `tasks`, `runs`, `run`, `resume`, `status`, `inspect`, `trace`, `resolve`, `cancel` |
 | Servers | `serve`, `mcp`, `hook APP` |
 | Operator | `admin grant`, `admin revoke`, `admin reassign`, `admin users` |
@@ -649,7 +657,7 @@ Settings come only from environment variables.
 
 | Variable | Default | Use |
 |---|---|---|
-| `CONTINUUM_DATABASE_URL` | local `continuum` database | PostgreSQL |
+| `CONTINUUM_DATABASE_URL` | chosen automatically (§3.1) | Your own PostgreSQL |
 | `CONTINUUM_DB_SCHEMA` | `public` | PostgreSQL schema |
 | `CONTINUUM_DB_TIMEOUT_SECONDS` | `10` (hooks: 3) | Wait for the database |
 | `CONTINUUM_HOME` | `~/.continuum` | Local files |
@@ -686,7 +694,6 @@ Every file tracked by git when this was written is listed here.
 | `pyproject.toml` | Package metadata, dependencies, extras, the two commands, pytest, ruff and mypy settings |
 | `Makefile` | Developer shortcuts (§3.3) |
 | `.gitignore`, `.gitattributes` | Ignored files (including keys and results) and line endings |
-| `.coverage` | A binary coverage report; it looks committed by accident |
 | `.claude-plugin/marketplace.json` | Lets Claude Code install the plugin from this repository |
 | `architecture.md` | This document |
 
@@ -746,6 +753,8 @@ Every file tracked by git when this was written is listed here.
 | `src/continuum/interfaces/entry.py` | The `continuum` command; routes hooks first to keep them fast |
 | `src/continuum/interfaces/cli.py` | Every command (§10), error formatting, UTF-8 output on Windows |
 | `src/continuum/interfaces/sdk.py` | The `Continuum` class used by all interfaces; `doctor` |
+| `src/continuum/interfaces/database.py` | Chooses the database once; creates, starts and stops the private PostgreSQL |
+| `src/continuum/interfaces/setup_cli.py` | `connect`, `disconnect` and `handoff`, in plain sentences |
 | `src/continuum/interfaces/settings.py` | Environment variables → `Settings` |
 | `src/continuum/interfaces/registry.py` | Loads `config/tasks/*.yaml` and `models.yaml`; a broken task file is reported, not fatal |
 | `src/continuum/interfaces/http_api.py` | Loopback FastAPI app |
@@ -777,7 +786,9 @@ Every file tracked by git when this was written is listed here.
 | `src/continuum/coding/media.py` | Finds, measures and labels images and documents |
 | `src/continuum/coding/runner.py` | Runs a registered check: no shell, timeout, kills the process tree, hides `CONTINUUM_*` variables |
 | `src/continuum/coding/access.py` | Operator commands for several people on one database |
-| `src/continuum/coding/install.py` | Project setup and teardown for all apps |
+| `src/continuum/coding/connect.py` | User-level wiring of nine apps, and its exact removal |
+| `src/continuum/coding/opencode_plugin.js` | The OpenCode plugin that `connect` installs |
+| `src/continuum/coding/install.py` | Project setup and teardown; the hook definitions `connect` reuses |
 | `src/continuum/coding/agent_rules.md` | The rules text that setup installs; identical to `integrations/AGENT_RULES.md` (tested) |
 
 ### 12.6 `config`
@@ -837,7 +848,6 @@ All 17 use `continuum_lab.registry:lab_task` with fake models, so they run local
 | `integrations/claude-code/hooks/hooks.json` | The Claude Code events sent to `continuum hook claude-code` |
 | `integrations/claude-code/commands/handoff.md`, `integrations/claude-code/commands/resume.md` | `/continuum:handoff` and `/continuum:resume` |
 | `integrations/claude-code/skills/continuum/SKILL.md` | Teaches Claude Code the protocol |
-| `integrations/codex/config.toml`, `integrations/cursor/mcp.json`, `integrations/gemini-cli/settings.json`, `integrations/vscode/mcp.json`, `integrations/windsurf/mcp_config.json`, `integrations/cline/cline_mcp_settings.json`, `integrations/claude-desktop/claude_desktop_config.json` | Ready MCP configurations |
 | `integrations/cloud/setup.sh` | Installs Continuum in a cloud container; reminds you to use a hosted database |
 
 ### 12.10 `standalone-skills`
@@ -889,10 +899,12 @@ All 17 use `continuum_lab.registry:lab_task` with fake models, so they run local
 | `tests/unit/test_packet.py`, `tests/unit/test_models.py` | Packet determinism and reduction; adapter normalisation, cost |
 | `tests/unit/test_memory.py`, `tests/unit/test_segments.py`, `tests/unit/test_digest.py`, `tests/unit/test_embed.py` | Memory selection, paste recognition, digest and topics |
 | `tests/unit/test_transcript.py`, `tests/unit/test_redaction.py`, `tests/unit/test_repo_observer.py`, `tests/unit/test_push_reconcile.py` | Transcripts, secrets, fingerprints, push proof |
+| `tests/unit/test_connect.py` | Connecting and disconnecting every app, broken files, duplicates, the OpenCode plugin |
 | `tests/unit/test_install.py`, `tests/unit/test_integrations.py` | Setup and teardown; shipped configurations; `INSTALL.md` commands exist |
 | `tests/unit/test_docs_sync.py`, `tests/unit/test_license.py`, `tests/unit/test_traceability.py` | Schema copy in docs, licence headers, one version everywhere, requirement coverage |
 | **Integration: runtime** | |
 | `tests/integration/test_smoke.py`, `tests/integration/test_catalog_clean.py` | The happy path, and all catalogue tasks without faults |
+| `tests/integration/test_database_choice.py` | The private database: created, restarted, shared, never swapped |
 | `tests/integration/test_store.py`, `tests/integration/test_schema.py`, `tests/integration/test_leases.py` | Atomicity, fencing, database constraints, ownership |
 | `tests/integration/test_gateway.py`, `tests/integration/test_reconciliation.py`, `tests/integration/test_settle_safety.py` | Dedupe and conflicts; lost results; safe authorized retries |
 | `tests/integration/test_recovery.py`, `tests/integration/test_drift.py`, `tests/integration/test_handoff.py`, `tests/integration/test_budgets.py` | Resume, invalidation, model switch, limits |
@@ -943,7 +955,7 @@ All 17 use `continuum_lab.registry:lab_task` with fake models, so they run local
 | Standalone skill | `pytest standalone-skills/agent-continuity/tests` |
 
 **Result when this document was written** (Python 3.12, PostgreSQL 16, Linux): `ruff` and `mypy` clean;
-626 tests passed, including the standalone skill's, and 5 were skipped (the live-provider tests).
+658 tests passed, including the standalone skill's, and 5 were skipped (the live-provider tests).
 
 CI does not run on pushes. Start it under **Actions → CI → Run workflow**. A release is made by pushing a
 tag that matches the version in `pyproject.toml`.
@@ -952,17 +964,10 @@ tag that matches the version in `pyproject.toml`.
 
 ## 15. Things that are out of date or surprising
 
-Found while reading. None was changed here.
+Earlier findings (old version numbers, a wrong tool count, a tracked `.coverage`) were fixed in 1.0.0rc6.
 
 | Where | Observation |
 |---|---|
-| `README.md` | Says version 1.0.0rc3; the package is 1.0.0rc5. Its test count (536) is also older |
-| `src/continuum/interfaces/http_api.py` | The API reports version `0.7.0`, written by hand |
-| `docs/OPERATIONS.md` | Says the MCP server offers 20 tools (12 for coding); the code has 22 (14) |
-| `docs/00-README.md` | Still describes the v0.9.0 implementation |
-| `docs/MEMORY-ALGORITHM.md` | Opens with "no LLM is involved anywhere"; the optional working memory in its §3.4b is an exception |
-| `integrations/README.md` | Says sessions are found only by absolute path; the code also uses remote + branch |
-| `.coverage` | A generated binary file is tracked by git |
 | `docs/DECISIONS.md` / `docs/decision.md` | Two different files with nearly the same name |
 | CI | Manual only, so a green pull request does not mean the tests ran |
 

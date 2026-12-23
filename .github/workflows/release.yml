@@ -46,7 +46,7 @@ jobs:
       - name: The wheel installs and works on its own
         run: |
           uv venv /tmp/smoke -p 3.12
-          uv pip install -p /tmp/smoke/bin/python "$(ls dist/*.whl)[mcp]"
+          uv pip install -p /tmp/smoke/bin/python "$(ls dist/*.whl)"
           cd /tmp
           /tmp/smoke/bin/continuum db-init
           /tmp/smoke/bin/continuum doctor

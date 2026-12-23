@@ -22,7 +22,7 @@ if ! command -v uv >/dev/null 2>&1; then
     || python3 -m pip install --quiet --user --break-system-packages uv 2>/dev/null \
     || curl -LsSf https://astral.sh/uv/install.sh | sh
 fi
-uv tool install --quiet --force --python 3.12 "continuum[mcp] @ ${SOURCE}"
+uv tool install --quiet --force --python 3.12 "continuum @ ${SOURCE}"
 
 # Agents launch `continuum mcp` without sourcing shell profiles: link it onto a PATH
 # directory they already search.
@@ -36,7 +36,7 @@ if [ "$BIN_DIR" != "$TOOL_BIN" ]; then ln -sf "$TOOL_BIN/continuum" "$BIN_DIR/co
 
 if [ -z "${CONTINUUM_DATABASE_URL:-}" ]; then
   echo "CONTINUUM_DATABASE_URL is not set: coding sessions will not survive this container" >&2
-else
-  "$BIN_DIR/continuum" db-init >/dev/null
 fi
+# exit code 1: no app is installed (yet), or one was skipped; the message says which
+"$BIN_DIR/continuum" connect >&2 || [ $? -eq 1 ]
 echo "continuum installed: $BIN_DIR/continuum" >&2

@@ -17,7 +17,7 @@ is the lexical digest.
 * unset or ``auto`` (the default): the first model already downloaded among
   ``DEFAULT_MODELS``; none downloaded: no embeddings
 * ``model2vec:<model>``: static embeddings, no neural network at run time, ~30 MB,
-  loads in about a second (``pip install 'continuum[semantic-lite]'``)
+  loads in about a second (installed with Continuum)
 * ``sentence-transformers:<model>`` or a bare ``owner/model`` name: a transformer
   encoder (``pip install 'continuum[semantic]'``, brings PyTorch)
 * ``fake``: deterministic, for tests; ``off``: no embeddings
@@ -115,7 +115,7 @@ class Model2VecEmbedder:
             try:
                 from model2vec import StaticModel
             except ImportError as exc:
-                raise EmbedError("needs `pip install 'continuum[semantic-lite]'`") from exc
+                raise EmbedError("needs the model2vec package; reinstall Continuum") from exc
             env = {"HF_HUB_OFFLINE": "1"} if self.offline else {}
             saved = {k: os.environ.get(k) for k in env}
             os.environ.update(env)

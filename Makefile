@@ -4,7 +4,7 @@ PY ?= .venv/bin
 .PHONY: install db lint type test unit integration chaos property nonfunctional check lab-smoke lab-safety
 
 install:
-	uv venv -p 3.12 .venv && uv pip install -p .venv -e ".[dev,http,mcp,live]"
+	uv venv -p 3.12 .venv && uv pip install -p .venv -e ".[dev,http,live]"
 
 db:
 	$(PY)/continuum db-init

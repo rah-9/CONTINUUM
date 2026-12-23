@@ -1,162 +1,81 @@
 # Installing Continuum
 
-Written so that a person **or a coding agent** can follow it start to finish. To let your
-agent do it, say:
+For a person **or a coding agent**. To let your agent do it, say:
 
-> Install the Continuum MCP server from https://github.com/rah-9/CONTINUUM by following
-> its INSTALL.md, then check it with `continuum doctor`.
+> Install Continuum from https://github.com/rah-9/CONTINUUM by following its INSTALL.md.
 
-Every step is a command the agent can run; every step can be checked. Nothing here
-spends money or calls a paid model.
+## Install
 
-## What you get
-
-- an MCP server (`continuum mcp`, local stdio) with the `coding_*` tools: `coding_resume`
-  gives any new chat, model or app the session's memory; `coding_recall` searches it
-- hooks that journal what you ask and what the agent does (Claude Code, Codex, Gemini
-  CLI, Cursor), so the memory exists even if the agent never writes notes
-- the session memory: Continuum's own digest (no model, offline, free) by default, or a
-  free model when you explicitly select it and supply an OpenRouter key
-
-## 1. Requirements
-
-| Need | Check | Get it |
-|---|---|---|
-| Python 3.12+ | `python3 --version` | https://www.python.org/downloads/ |
-| `uv` (or `pipx`) | `uv --version` | `curl -LsSf https://astral.sh/uv/install.sh \| sh` (Windows: `winget install astral-sh.uv`) |
-| PostgreSQL 14+ | `pg_isready` or `docker ps` | step 2 |
-| `git` | `git --version` | your package manager |
-
-## 2. A database
-
-Continuum keeps everything in PostgreSQL. It is the only service; there is no Continuum
-server to run. If you have one, skip to step 3. Otherwise, with Docker:
+You need `git` and [`uv`](https://docs.astral.sh/uv/) (macOS and Linux:
+`curl -LsSf https://astral.sh/uv/install.sh | sh`; Windows: `winget install astral-sh.uv`).
+Then, on Linux, macOS or Windows:
 
 ```bash
-docker run -d --name continuum-pg --restart unless-stopped -p 5432:5432 \
-  -e POSTGRES_USER=continuum -e POSTGRES_PASSWORD=continuum -e POSTGRES_DB=continuum \
-  postgres:16
+uv tool install --python 3.12 "git+https://github.com/rah-9/CONTINUUM"
+continuum connect
 ```
 
-Without Docker: install PostgreSQL 16 from your package manager (`brew install
-postgresql@16`, `sudo apt install postgresql`) and create a user and database named
-`continuum`.
+That is all. There is nothing to choose and nothing to repeat per project. `connect`:
 
-Then put the address in your shell profile (`~/.zshrc`, `~/.bashrc`; on Windows, the
-user environment variables) so every app sees it:
+1. **sets up the database** by itself: a private PostgreSQL that only this computer can
+   reach, with a random password. If you already use Continuum with your own PostgreSQL, it
+   keeps using that one;
+2. **sets up the memory**: a small model (about 30 MB) that runs on your computer and
+   organises the memory by topic. No AI service, no key, no cost;
+3. **connects every AI app it finds**: Claude Code, Codex, Cursor, Gemini CLI, OpenCode,
+   Antigravity, VS Code (Copilot), Windsurf and Claude Desktop.
+
+It prints one line per app. Run it again whenever you install a new app or update Continuum.
+Its exit code is 0 when everything is connected.
+
+**Agents:** the one step you cannot do for the user is approving Continuum's hooks in Codex
+(open Codex, type `/hooks`). Tell them if `connect` lists Codex.
+
+## Use it
+
+Restart the apps that were open. Then work as usual. Open another app or model in the same
+project and it already knows what you asked, what was done and what is left.
+
+**What is recorded:** in git projects, your messages, the agent's answers and its tool calls,
+in the database on your computer. Secrets it recognises are removed first; a screenshot is
+stored as it is. Nothing is sent anywhere. The app you open next gets the brief as context, so
+its AI provider sees the brief like anything else in the chat.
+
+**ChatGPT and other chats in a browser** cannot start programs on your computer. Run
+`continuum handoff` in the project and paste the result (it is copied for you).
+
+**Several computers, or a cloud container:** share one memory by giving `connect` the URL of a
+PostgreSQL you host. In containers, use [`integrations/cloud/setup.sh`](integrations/cloud/setup.sh).
+
+## Check
 
 ```bash
-export CONTINUUM_DATABASE_URL=postgresql://continuum:continuum@localhost:5432/continuum
+continuum doctor                    # must say "ok": true
+continuum coding brief --repo .     # in a project you worked in: what the next model sees
 ```
-
-Tables are created automatically on first use.
-
-## 3. Install the command
-
-```bash
-uv tool install "continuum[mcp] @ git+https://github.com/rah-9/CONTINUUM"
-continuum doctor
-```
-
-`continuum doctor` must print `"ok": true`. If `database` is not ok, its `hint` says what
-to do (usually: start PostgreSQL, or fix `CONTINUUM_DATABASE_URL`). `memory` shows which
-memory the brief will use. `live_models` is only for delegating pre-registered tasks and
-can be ignored.
-
-To upgrade later: `uv tool upgrade continuum` (see `docs/UPGRADING.md`).
-
-## 4. Connect it to your app
-
-**Claude Code, the whole plugin** (MCP server + capture hooks + the `/resume` and
-`/handoff` commands). Inside Claude Code:
-
-```
-/plugin marketplace add rah-9/CONTINUUM
-/plugin install continuum@continuum
-```
-
-**Claude Code, the MCP server only** (one command, for every project):
-
-```bash
-claude mcp add continuum --scope user \
-  -e CONTINUUM_DATABASE_URL="$CONTINUUM_DATABASE_URL" -- continuum mcp
-```
-
-**Per repository** (rules in `AGENTS.md` and `CLAUDE.md`, `.mcp.json`, and capture hooks
-for Claude Code, Codex, Gemini CLI and Cursor, each in its own format). Run in the
-repository and commit the files:
-
-```bash
-continuum coding setup .
-```
-
-**Codex, Cursor, VS Code, Windsurf, Gemini CLI and others:** `continuum coding setup .`
-prints the snippet for Codex's `~/.codex/config.toml`; the others are in
-[`integrations/README.md`](integrations/README.md).
-
-## 5. Check it works
-
-1. Restart the app (MCP servers load at start).
-2. In Claude Code, `/mcp` lists `continuum` as connected.
-3. Ask the agent: "call coding_resume for this repository". It returns the brief: what
-   you asked, what was done, the session's memory, and what to do next.
-4. Optional: `continuum coding brief --repo .` prints the same brief in the terminal.
-
-## 6. Optional: a model for the memory
-
-Without any setting, the memory is Continuum's own **session digest**: no model, nothing
-leaves your machine, nothing to pay. To have a model write the memory instead:
-
-| Choice | Setting (environment) | Cost |
-|---|---|---|
-| free OpenRouter models | `CONTINUUM_MEMORY_MODEL=openrouter:` and `OPENROUTER_API_KEY=...` | free (`:free` models only; paid ones are refused unless `CONTINUUM_MEMORY_ALLOW_PAID=1`) |
-| a local model server (llama.cpp, LM Studio, Ollama, vLLM) | `CONTINUUM_MEMORY_MODEL=openai-compatible:<model>` and `CONTINUUM_MEMORY_API_BASE=http://localhost:8080/v1` | free, offline |
-| no model | `CONTINUUM_MEMORY_MODEL=digest` (the default, even with keys) | free, offline |
-
-**Recommended: memory organised by meaning.** A small local embedding model (not a
-language model: it writes nothing, runs on your CPU, costs nothing) lets the memory
-find the topics of a session. Install and download it once; it then works offline:
-
-```bash
-uv tool install --force "continuum[mcp,semantic-lite] @ git+https://github.com/rah-9/CONTINUUM"
-continuum models pull            # model2vec:minishlab/potion-base-8M, ~30 MB, once
-continuum models list            # which model the memory uses
-```
-
-Keep keys in the environment or your app's secret settings, never in a file in a
-repository. `continuum doctor` shows the mode and whether the key is set (never the key).
-
-## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
 | `continuum: command not found` | `uv tool update-shell`, then open a new terminal |
-| doctor: `database` not ok | start PostgreSQL (`docker start continuum-pg`); check `CONTINUUM_DATABASE_URL` |
-| `/mcp` does not list `continuum` | restart the app; `claude mcp list`; the command must be on `PATH` for the app |
-| the brief is empty in a new chat | hooks are not installed: use the plugin or `continuum coding setup .` |
-| memory: `rate or daily limit reached` | a free tier's limit: the previous memory stays; it continues later |
-| hooks slow or failing | they never block the app: see `$CONTINUUM_HOME/hooks.log` (default `~/.continuum`) |
+| `connect` says SKIPPED for an app | its settings file has comments or errors; the line names the file. It was not changed |
+| nothing from the last chat | restart the app; in Codex approve the hooks with `/hooks`; see `~/.continuum/hooks.log` |
+| the database does not answer | start your PostgreSQL (`docker start continuum-pg` for the old setup). If you never had one: `continuum connect new` |
 
-To disconnect a repository installed with `coding setup`, run these **before** removing
-the binary:
+## Update and remove
 
 ```bash
-continuum coding teardown . --dry-run   # preview which project files would change
-continuum coding teardown .             # remove managed project rules, hooks and MCP entry
+uv tool upgrade continuum && continuum connect
 ```
 
-Teardown keeps your other hooks, settings, manual imports and customized Continuum
-commands/server definitions. Review any customized entries separately before removing
-the binary. Files containing only generated wiring are removed; empty directories may
-remain. Reconnect with `continuum coding setup .`.
+```bash
+continuum disconnect                # removes it from every app; your other settings stay
+uv tool uninstall continuum
+```
 
-For a plugin or user-level MCP installation, also use `/plugin uninstall continuum`
-or `claude mcp remove continuum --scope user`, and remove the manually added Continuum
-section from Codex's user config if applicable. Then run `uv tool uninstall continuum`.
-Project setup/teardown need no database or model and validate all affected config files
-before writing; malformed JSON, invalid hook shapes or broken managed markers leave
-the project unchanged. Your history and PostgreSQL data stay until you explicitly
-erase them (`continuum coding forget` erases a session).
+Your history stays in `~/.continuum` until you delete it. `continuum coding forget` erases one
+session. A computer used by several people, teams, model-written memory and all settings:
+[docs/OPERATIONS.md](docs/OPERATIONS.md). Upgrading from an earlier version:
+[docs/UPGRADING.md](docs/UPGRADING.md).
 
 ---
 

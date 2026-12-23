@@ -7,11 +7,20 @@ an older installation stops with `schema_too_new`.
 
 ## Every upgrade
 
-1. **Back up** the database (`pg_dump`). Schema changes cannot be rolled back by an older Continuum.
+1. **Back up** the database: `pg_dump` for your own server; for the private one, run `continuum disconnect` and copy `~/.continuum`. Schema changes cannot be rolled back by an older Continuum.
 2. **Install** the new wheel: `uv tool install --force continuum-<version>-py3-none-any.whl` (or `pip install --upgrade`). Check its SHA-256 against `SHA256SUMS` from the release.
 3. **Migrate** with the schema owner's login: `continuum db-init`. It is idempotent, and safe to run while agents are idle.
 4. **Check** with `continuum doctor`. It must report `"ok": true`.
 5. **Upgrade every machine** that uses the same database. An older Continuum refuses to start on the newer schema instead of writing to it.
+
+## 1.0.0rc5 → 1.0.0rc6
+
+No schema change.
+
+| Change | What you do |
+|---|---|
+| **`continuum connect`** wires every app at user level (D-056). | Start your PostgreSQL, then run it once. It records your existing server, so apps no longer need `CONTINUUM_DATABASE_URL`. |
+| Per-repository wiring is optional. | Nothing. Keep it for cloud containers, or remove it with `continuum coding teardown .`. Both together record once. |
 
 ## 1.0.0rc4 → 1.0.0rc5
 

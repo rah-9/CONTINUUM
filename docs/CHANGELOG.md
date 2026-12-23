@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.0.0rc6 — unreleased
+
+One command, nothing to choose (D-056).
+
+### Added
+- **`continuum connect`** sets up the database, the memory and every AI app on the computer at user level: Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Antigravity, VS Code, Windsurf, Claude Desktop. `continuum disconnect` removes exactly that.
+- **No PostgreSQL to install:** without one, Continuum runs a private, password-protected one from bundled binaries. Existing servers keep being used.
+- **OpenCode** (plugin), **VS Code / Copilot** and **Antigravity** (hooks) are recorded, and refused a new external action while an earlier one has an unknown outcome.
+- **`continuum handoff`** copies the brief for chats that cannot run local programs, such as ChatGPT in a browser.
+
+### Fixed
+- **Gemini CLI: the brief was recorded as the user's words.** Gemini returns hook output inside the prompt, so each session's memory quoted the previous brief.
+- Continuum's own journal tools were classed as external actions in Gemini CLI and Cursor, so an unknown outcome also blocked taking notes.
+- A chat outside any project no longer leaves files in `spool/failed/`.
+- The HTTP API reports the real version.
+
+### Changed
+- `mcp` and the embedding runtime are part of the normal installation; the extras `mcp` and `semantic-lite` are empty and still accepted.
+- Hooks installed both by a person and by a repository record each call once.
+
+### Removed
+- The copy-and-paste configurations for seven apps in `integrations/`; `connect` writes them.
+
 ## 1.0.0rc5 — unreleased
 
 Memory without a model, and free models only by default (D-049).

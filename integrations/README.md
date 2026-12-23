@@ -33,7 +33,7 @@ new chat), **switch apps** (Claude Code ↔ Codex ↔ Cursor) and **switch machi
 container), and keep the coding context. See [`docs/CODING-HANDOFF.md`](../docs/CODING-HANDOFF.md)
 and the algorithm in [`docs/MEMORY-ALGORITHM.md`](../docs/MEMORY-ALGORITHM.md).
 
-Set up a repository once: `continuum coding setup .` writes [`AGENT_RULES.md`](AGENT_RULES.md) into
+For a team or a cloud container, `continuum coding setup .` puts the wiring into the repository: it writes [`AGENT_RULES.md`](AGENT_RULES.md) into
 `AGENTS.md` (imported by `CLAUDE.md`), Claude Code hooks and `.mcp.json`. Checks are registered only
 by a person: `continuum coding checks add . tests --actor you -- pytest -q`.
 
@@ -44,7 +44,7 @@ even if the previous agent never wrote anything down (D-042):
 | App | Events to hook to `continuum hook <app>` | Tested |
 |---|---|---|
 | Claude Code | all of them, installed by the plugin's `hooks/hooks.json` or `continuum coding setup`: SessionStart (prints the brief), UserPromptSubmit, PreToolUse / PostToolUse / PostToolUseFailure (matcher `*`), SubagentStop, Pre/PostCompact, Stop, SessionEnd | live (Trial 7) |
-| Codex CLI | all of them, installed by `continuum coding setup` in `.codex/hooks.json` (trust them once with `/hooks`): SessionStart (the brief, as `additionalContext`), UserPromptSubmit, PreToolUse / PostToolUse (matcher `*`), SubagentStop, Pre/PostCompact, Stop, SessionEnd. The rollout file is also read at each turn end. A Codex without hooks: `notify` ([`codex/config.toml`](codex/config.toml)) captures the chat only | documented payloads and recorded rollouts |
+| Codex CLI | all of them (trust them once with `/hooks`): SessionStart (the brief, as `additionalContext`), UserPromptSubmit, PreToolUse / PostToolUse (matcher `*`), SubagentStop, Pre/PostCompact, Stop, SessionEnd. The rollout file is also read at each turn end. A Codex without hooks: a top-level `notify = ["continuum", "hook", "codex"]` captures the chat only | documented payloads and recorded rollouts |
 | Gemini CLI | installed in `.gemini/settings.json`: SessionStart (the brief, as JSON), BeforeTool / AfterTool (matcher `.*`), AfterAgent, PreCompress, SessionEnd; timeouts in milliseconds | documented payloads |
 | Cursor | installed in `.cursor/hooks.json`: sessionStart (the brief), beforeSubmitPrompt, preToolUse / postToolUse / postToolUseFailure, subagentStop, preCompact, afterAgentResponse, stop, sessionEnd. Older Cursor events (before/afterShellExecution, before/afterMCPExecution, afterFileEdit) are also understood | documented payloads |
 | any app with JSON hooks | `continuum hook <app-name>`; it reads `prompt`, `transcript_path`, `cwd`, `last_assistant_message`, and `tool_name` / `tool_input` / `tool_response` | — |
@@ -63,55 +63,39 @@ next step before you switch model, chat or app) and `/continuum:resume`.
 uncertain effect, `retry_at_risk` and `abort`. A model must not approve its own side effects. The
 agent shows the user the exact `continuum resolve …` command instead.
 
-## 1. Install once (Linux, macOS, Windows)
+## 1. Install and connect
 
-You need **PostgreSQL 14+** (local install, Docker, or hosted) and the `continuum` command on
-your PATH. The same command works on every OS:
+[`INSTALL.md`](../INSTALL.md): two commands, for every project and every app.
 
-```bash
-uv tool install "continuum[mcp] @ git+https://github.com/rah-9/CONTINUUM"   # or: pipx install …
-export CONTINUUM_DATABASE_URL=postgresql://continuum:continuum@localhost:5432/continuum
-continuum doctor                               # checks DB, schema, tasks and model profiles
-```
-
-On Windows (PowerShell), set the variable with `setx CONTINUUM_DATABASE_URL "postgresql://…"`.
-Developing Continuum itself? Clone the repo and run `make install` instead.
-
-The server creates its tables on start. State outside PostgreSQL goes in `~/.continuum`
-(`CONTINUUM_HOME`), never in the directory the agent happens to start the server in.
-Pre-registered tasks are read from `./config` when it exists, else `~/.continuum/config`
-(`CONTINUUM_CONFIG_DIR`). Coding continuity needs no task configuration.
-
-## 2. Connect your agent
-
-Every client launches the same stdio command, `continuum mcp`:
-
-| Agent / IDE | Config in this folder | Where it goes |
+| App | What `continuum connect` writes (user level) | How it was tested |
 |---|---|---|
-| Claude Code (plugin + skill) | `claude-code/` (marketplace: `../.claude-plugin/`) | `/plugin marketplace add rah-9/CONTINUUM`, then `/plugin install continuum@continuum` |
-| Claude Code (server only) | `claude-code/project.mcp.json` | `.mcp.json` at the repo root, or `claude mcp add continuum -- continuum mcp` |
-| Cursor | `cursor/mcp.json` | `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` |
-| VS Code (Copilot agent mode) | `vscode/mcp.json` | `.vscode/mcp.json` |
-| OpenAI Codex CLI / IDE extension | `codex/config.toml` | append to `~/.codex/config.toml` |
-| Windsurf | `windsurf/mcp_config.json` | `~/.codeium/windsurf/mcp_config.json` |
-| Gemini CLI | `gemini-cli/settings.json` | merge into `~/.gemini/settings.json` or `.gemini/settings.json` |
-| Cline | `cline/cline_mcp_settings.json` | Cline → MCP Servers → Configure (merge) |
-| Claude Desktop | `claude-desktop/claude_desktop_config.json` | merge into its config |
-| JetBrains AI Assistant, Zed, any other MCP client | — | add a stdio server: command `continuum`, args `mcp` |
-| Agents without MCP | — | the CLI: `continuum coding resume --repo . --agent <model>` (see `AGENT_RULES.md`) |
+| Claude Code | `~/.claude/settings.json` (hooks), `~/.claude.json` (MCP) | real app 2.1: receives and records |
+| Codex | `~/.codex/hooks.json`, `~/.codex/config.toml` | real app 0.180: receives and records (hooks must be trusted once with `/hooks`) |
+| Gemini CLI | `~/.gemini/settings.json` | real app 0.74: receives and records |
+| OpenCode | `~/.config/opencode/plugins/continuum.js` | real app 1.19: receives, records and refuses |
+| Cursor | `~/.cursor/hooks.json`, `~/.cursor/mcp.json` | documented formats only. Users report that Cursor sometimes drops the brief from its start hook; the agent then gets it from `coding_resume` |
+| VS Code (Copilot) | `mcp.json` in the user profile, `~/.copilot/hooks/continuum.json` | documented formats only |
+| Antigravity | `~/.gemini/config/mcp_config.json`, `hooks.json`, a short rule in `~/.gemini/GEMINI.md` | formats from a community manual that cites the official page. No brief at chat start: the rule tells the agent to call `coding_resume` |
+| Windsurf, Claude Desktop | their MCP configuration | configuration only; no recording |
+| Any other MCP client (Cline, JetBrains, Zed, ...) | add a stdio server yourself: command `continuum`, argument `mcp` | |
+| Chats in a browser | nothing: `continuum handoff`, then paste | |
 
-Only `CONTINUUM_DATABASE_URL` needs to be set, either in the config's `env` or in your environment.
-If the IDE can't find `continuum`, use its absolute path (`uv tool dir --bin` shows it; on
-Windows it is `continuum.exe`).
+"Real app" tests ran on Linux against a stand-in for the vendor's AI service (D-056).
+Settings files with comments are reported and left alone. `continuum disconnect` removes
+exactly these entries.
 
-## 3. Try it
+The Claude Code **plugin** (`/plugin marketplace add rah-9/CONTINUUM`, then
+`/plugin install continuum@continuum`) adds the `/continuum:handoff` and `/continuum:resume`
+commands. It works alone or together with `connect`; nothing is recorded twice.
+
+## 2. Try it
 
 Ask your agent: *"Use Continuum to run `demo_opaque_needs_human`, then tell me what decision
 is pending."* The run pauses because an opaque send's outcome is unknown. The agent calls
 `pending_decisions` and hands you the `continuum resolve` command. After you run it, the agent
 calls `resume_run`, and the run completes with exactly one message sent.
 
-## 4. In the cloud (Claude Code on the web, Codex cloud) and in Codex
+## 3. In the cloud (Claude Code on the web, Codex cloud) and in Codex
 
 `continuum mcp` is always a **local child process of the agent**. In the cloud, "local" means
 inside the agent's container. Nothing listens on a network port, and there is no Continuum server to host.
@@ -122,23 +106,20 @@ Two things make it work across ephemeral containers:
    as `CONTINUUM_DATABASE_URL`, never in git. Make sure the environment's network policy allows that
    host. Each new container (and each new model) then finds the same coding session by repository.
 2. **Continuum installed by the setup script.** Use [`cloud/setup.sh`](cloud/setup.sh) as, or inside, the
-   environment's setup script. It installs `continuum[mcp]` and runs `db-init`.
+   environment's setup script. It installs Continuum and runs `continuum connect`.
 
 Then connect the agent:
 
 - **Claude Code (local or on the web):** commit [`claude-code/project.mcp.json`](claude-code/project.mcp.json)
   as `.mcp.json` at your repo root. Claude Code starts `continuum mcp` for that project, with the URL
   taken from the environment. Add the rules to `CLAUDE.md`.
-- **Codex CLI:** add [`codex/config.toml`](codex/config.toml) to `~/.codex/config.toml` and the rules to
-  `AGENTS.md`. Switching `gpt-5.6` → `gpt-6.1` (`/model`, or a new `codex` session) needs nothing more.
+- **Codex CLI:** `continuum connect` configures it. Switching `gpt-5.6` → `gpt-6.1` (`/model`, or a new `codex` session) needs nothing more.
   The new model calls `coding_resume` because `AGENTS.md` tells it to.
 - **Codex cloud and other agents without MCP:** the rules work through the shell instead
   (`continuum coding resume --repo . --agent <model>`, etc.). The protocol and the database are the same.
 
-**Limit:** sessions are keyed by the repository's absolute path, and Continuum observes the code at
-that path. Cloud environments normally check a repo out at the same path every time, which works. If
-your checkout path changes between containers, keep it stable (for example with a symlink). Keying by
-git remote is planned (docs/PROJECT-JOURNAL.md §5).
+A session is found by the checkout's path, or in another checkout by the same git remote and
+branch (docs/MEMORY-ALGORITHM.md).
 
 ---
 

@@ -18,18 +18,13 @@ def _servers(path: Path) -> dict:
 
 
 def test_mcp_client_configs_launch_continuum_mcp():
-    configs = sorted(INTEGRATIONS.glob("*/*.json")) + sorted(INTEGRATIONS.glob("*/.mcp.json"))
-    assert {p.parent.name for p in configs} >= {
-        "claude-code", "cursor", "vscode", "claude-desktop", "windsurf", "gemini-cli", "cline"}
+    configs = {*INTEGRATIONS.glob("*/*.json"), *INTEGRATIONS.glob("*/.mcp.json")}
+    assert len(configs) == 2       # the plugin's and the project's; `connect` writes the rest
     for path in configs:
         server = _servers(path)["continuum"]
         assert server["command"] == "continuum" and server["args"] == ["mcp"], path
         # copied verbatim, a config must work: no placeholder paths to forget to edit
         assert "/absolute/path" not in path.read_text(encoding="utf-8"), path
-    codex_text = (INTEGRATIONS / "codex" / "config.toml").read_text(encoding="utf-8")
-    codex = tomllib.loads(codex_text)
-    assert codex["mcp_servers"]["continuum"]["args"] == ["mcp"]
-    assert "/absolute/path" not in codex_text
 
 
 def _real_bash() -> str | None:
@@ -81,8 +76,8 @@ def test_agent_rules_and_skill_teach_the_coding_handoff_protocol():
     assert "continuum coding resume" in rules  # CLI fallback for agents without MCP
     # the cloud config takes the database URL (a secret) from the environment, never inline
     project = _servers(INTEGRATIONS / "claude-code" / "project.mcp.json")["continuum"]
-    # cloud: the secret from the environment; local: falls back to the local default
-    assert project["env"]["CONTINUUM_DATABASE_URL"].startswith("${CONTINUUM_DATABASE_URL:-")
+    # cloud: the secret from the environment; local: empty, so Continuum chooses (D-056)
+    assert project["env"]["CONTINUUM_DATABASE_URL"] == "${CONTINUUM_DATABASE_URL:-}"
     assert "postgresql://" not in (INTEGRATIONS / "cloud" / "setup.sh").read_text(encoding="utf-8")
 
 
@@ -90,7 +85,7 @@ def test_apps_journal_the_chat_through_the_hook_command():
     """Switching apps (Claude Code <-> Codex) needs both to journal the conversation."""
     hooks = json.loads((INTEGRATIONS / "claude-code" / "hooks" / "hooks.json").read_text(
         encoding="utf-8"))
-    from continuum.coding.install import CLAUDE_HOOK_EVENTS, TOOL_EVENTS
+    from continuum.coding.install import CLAUDE_HOOK_EVENTS, CODEX_SNIPPET, TOOL_EVENTS
 
     assert set(hooks["hooks"]) == set(CLAUDE_HOOK_EVENTS)    # plugin and setup agree
     for event in CLAUDE_HOOK_EVENTS:
@@ -98,11 +93,10 @@ def test_apps_journal_the_chat_through_the_hook_command():
         assert commands == ["continuum hook claude-code"], event
         if event in TOOL_EVENTS:                             # every tool, MCP included
             assert [g.get("matcher") for g in hooks["hooks"][event]] == ["*"], event
-    codex_text = (INTEGRATIONS / "codex" / "config.toml").read_text(encoding="utf-8")
-    codex = tomllib.loads(codex_text)
+    # Codex: hooks come from .codex/hooks.json; notify is only the fallback, commented out
+    codex = tomllib.loads(CODEX_SNIPPET)
     assert codex["mcp_servers"]["continuum"]["args"] == ["mcp"]
-    # hooks come from .codex/hooks.json (setup); notify is only the fallback, commented out
-    assert "notify" not in codex and '# notify = ["continuum", "hook", "codex"]' in codex_text
+    assert "notify" not in codex and '# notify = ["continuum", "hook", "codex"]' in CODEX_SNIPPET
 
 
 def test_packaged_agent_rules_match_the_published_rules():
@@ -121,7 +115,7 @@ def test_every_continuum_command_in_install_md_exists():
     text = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
     commands = set(re.findall(r"(?m)(?:^|`|\s)continuum ((?:[a-z][a-z-]*)(?: [a-z][a-z-]*)?)",
                               text))
-    assert {"doctor", "mcp", "coding setup", "coding brief"} <= commands
+    assert {"connect", "disconnect", "handoff", "doctor", "coding brief"} <= commands
     for cmd in sorted(commands):
         args = cmd.split()
         out = subprocess.run([sys.executable, "-m", "continuum.interfaces.cli", *args,
@@ -129,7 +123,7 @@ def test_every_continuum_command_in_install_md_exists():
         assert out.returncode == 0, (cmd, out.stderr[-300:])
 
 
-def test_the_plugin_mcp_server_has_a_database_default():
+def test_the_plugin_mcp_server_leaves_the_database_to_continuum():
     cfg = json.loads((INTEGRATIONS / "claude-code" / ".mcp.json").read_text(encoding="utf-8"))
     env = cfg["mcpServers"]["continuum"]["env"]
-    assert env["CONTINUUM_DATABASE_URL"].startswith("${CONTINUUM_DATABASE_URL:-postgresql://")
+    assert env["CONTINUUM_DATABASE_URL"] == "${CONTINUUM_DATABASE_URL:-}"
