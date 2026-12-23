@@ -289,3 +289,10 @@ R21_app:
   - tests/integration/test_app.py::test_a_usage_limit_moves_the_work_to_the_next_app
   - tests/integration/test_app.py::test_every_occurrence_runs_once_and_missed_ones_become_one
   - tests/integration/test_app.py::test_only_the_person_reaches_the_app
+R22_memory_comes_by_itself:
+  - tests/integration/test_recall.py::test_a_question_in_plain_words_finds_the_statement
+  - tests/integration/test_recall.py::test_every_session_of_the_project_is_searched_and_only_this_project
+  - tests/integration/test_recall.py::test_a_new_chat_is_reminded_of_what_an_earlier_one_holds
+  - tests/integration/test_recall.py::test_a_reminder_never_repeats_what_the_user_took_back
+  - tests/integration/test_recall.py::test_each_app_gets_the_reminder_in_its_own_format
+  - tests/integration/test_recall.py::test_a_message_never_waits_for_or_fails_on_a_missing_database

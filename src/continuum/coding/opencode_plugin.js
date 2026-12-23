@@ -32,6 +32,7 @@ export const Continuum = async ({ client, directory }) => {
   const parents = new Map()    // session -> parent session or null
   const roles = new Map()      // message -> role
   const answers = new Map()    // session -> { message, parts }
+  const reminders = new Map()  // session -> what earlier chats hold on the last message
   let servers = ["continuum"]
   let queue = Promise.resolve()
 
@@ -79,12 +80,17 @@ export const Continuum = async ({ client, directory }) => {
       await brief(input.sessionID)
       const prompt = output.parts.filter((p) => p.type === "text" && !p.synthetic)
         .map((p) => p.text).join("\n")
-      if (prompt) await send(input.sessionID, "UserPromptSubmit", { prompt })
+      reminders.delete(input.sessionID)
+      if (!prompt) return
+      const { out } = await send(input.sessionID, "UserPromptSubmit", { prompt })
+      if (out) reminders.set(input.sessionID, out)
     },
     "experimental.chat.system.transform": async (input, output) => {
       if (!input.sessionID || (await parentOf(input.sessionID))) return
       const text = await brief(input.sessionID)
       if (text) output.system.push(text)
+      const more = reminders.get(input.sessionID)
+      if (more) output.system.push(more)
     },
     "tool.execute.before": async (input, output) => {
       const [session, agent] = await owner(input.sessionID)

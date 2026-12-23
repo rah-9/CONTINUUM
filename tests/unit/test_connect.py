@@ -177,6 +177,7 @@ def test_opencode_plugin_reports_the_chat_injects_the_brief_and_refuses(tmp_path
 p = json.load(sys.stdin)
 open({str(log)!r}, "a").write(json.dumps(p) + "\\n")
 if p["hook_event_name"] == "SessionStart": print("THE BRIEF")
+if p["hook_event_name"] == "UserPromptSubmit": print("THE REMINDER")
 if p.get("tool_input", {{}}).get("command") == "npm publish":
     sys.stderr.write("refused"); sys.exit(2)
 """)
@@ -215,6 +216,7 @@ console.log(JSON.stringify({ system: sys.system, refused, server: config.mcp.con
                          timeout=60)
     assert out.returncode == 0, out.stderr
     seen = json.loads(out.stdout)
+    assert "THE REMINDER" in seen["system"][1]
     assert "THE BRIEF" in seen["system"][0] and seen["refused"] == "refused"
     assert seen["server"]["command"] == [str(fake), "mcp"]
     calls = [json.loads(line) for line in log.read_text().splitlines()]

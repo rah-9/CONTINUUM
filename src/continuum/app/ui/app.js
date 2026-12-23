@@ -57,6 +57,7 @@ function button(text, run, cls = "") {
 
 const STATUS = { queued: "starting", running: "working", waiting: "waiting for your AI apps",
   needs_you: "needs you", open: "", done: "done", cancelled: "stopped" };
+const SHORT = { queued: "starting", running: "working", waiting: "waiting", needs_you: "needs you" };
 const name = (path) => (path || "").split(/[\\/]/).filter(Boolean).pop() || path;
 
 function ago(value) {
@@ -172,88 +173,76 @@ function projectChoice(chosen, { none } = {}) {
 
 // ---- start -----------------------------------------------------------------------------------------
 
-const STARTS = [
-  ["Find and fix a bug", "Find the cause of this problem and fix it, with a test that fails without the fix:\n\n"],
-  ["Make the tests pass", "Run the tests, find out why they fail and fix the causes. Do not weaken or delete a test."],
-  ["Review the last changes", "Review the changes of the last days for bugs, security problems and missing tests. Report what you find, most serious first; change nothing."],
-  ["Explain this project", "Explain what this project does, how it is built and how to run it, for someone new. Change nothing."],
-  ["Update dependencies", "Update outdated dependencies step by step, keep everything working, and list what changed and why."],
-  ["Write the documentation", "Bring the README up to date with what the project really does, with examples that work."],
-];
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
-function planner(old, project) {
+// One box for everything. Plain words start a conversation in which the AI app also does the
+// work; a check, more steps or a time (under "More") make it a job that is worked off.
+function composer(old) {
   const steps = (old?.steps_json || [{ text: "" }]).map((s) => ({ ...s }));
   const list = el("div");
-  const where = projectChoice(old?.project ?? project);
-  const every = el("select", { "aria-label": "Repeat" }, [["", "Do it once, now"], ["hour", "Every hour"], ["day", "Every day"],
-    ["weekday", "Every weekday"], ["week", "Every week"]].map(([v, t]) => el("option", { value: v }, t)));
+  const where = projectChoice(old ? old.project : null, { none: "No project" });
+  const every = el("select", { "aria-label": "Repeat" }, [["", old ? "Only when I start it" : "Once, now"], ["hour", "Every hour"],
+    ["day", "Every day"], ["weekday", "Every weekday"], ["week", "Every week"]].map(([v, t]) => el("option", { value: v }, t)));
   const day = el("select", { "aria-label": "Day" }, DAYS.map((d, i) => el("option", { value: i }, d)));
   const at = el("input", { type: "time", class: "short", value: old?.schedule_json?.at || "09:00", "aria-label": "Time" });
   every.value = old?.schedule_json?.every || "";
   day.value = old?.schedule_json?.day ?? 0;
-  const title = el("input", { value: old?.name || "", placeholder: "For example: Nightly check" });
-  const naming = el("div", {}, el("label", {}, "Name"), title);
   const go = button("", submit, "main");
+  const checks = el("div");
   function refresh() {
     day.hidden = every.value !== "week";
     at.hidden = !every.value;
-    naming.hidden = !old && !every.value;
-    go.textContent = old || every.value ? "Save" : "Start";
+    go.textContent = old || every.value ? "Save" : "Send";
   }
   every.addEventListener("change", refresh);
+  const checkBox = (s) => {
+    const check = el("input", { value: s.check || "", placeholder: "For example: npm test", "aria-label": "Check command" });
+    check.addEventListener("input", () => { s.check = check.value; });
+    return check;
+  };
   function draw() {
+    const many = steps.length > 1;
     list.replaceChildren(...steps.map((s, i) => {
-      const text = el("textarea", { value: s.text, "aria-label": "What should be done",
-        placeholder: i ? "What comes next?" : "What should be done?" });
+      const text = el("textarea", { value: s.text, "aria-label": many ? `Step ${i + 1}` : "What do you need?",
+        placeholder: i ? "And then?" : "Ask something, or say what should be done" });
       text.addEventListener("input", () => { s.text = text.value; });
-      const check = el("input", { value: s.check || "", placeholder: "npm test", "aria-label": "Check command" });
-      check.addEventListener("input", () => { s.check = check.value; });
-      return el("div", { class: steps.length > 1 ? "step" : "" }, text,
-        el("details", { open: !!s.check }, el("summary", { class: "small" }, "Only call it done when a command succeeds"),
-          check, el("p", { class: "soft small" }, "Continuum runs this command itself after the agent. Until it succeeds, the agent keeps working on it.")),
-        steps.length > 1 && button("Remove this step", () => { steps.splice(i, 1); draw(); }, "link"));
+      if (!many && !old) sendOnEnter(text, submit);
+      return el("div", { class: many ? "step" : "" }, text,
+        many && [el("label", {}, "Only done when this command succeeds (optional)"), checkBox(s),
+          button("Remove this step", () => { steps.splice(i, 1); draw(); }, "link")]);
     }));
+    checks.replaceChildren(...(many ? [] : [el("label", {}, "Only done when this command succeeds (optional)"), checkBox(steps[0])]));
   }
   async function submit() {
-    if (!where.value) throw new Error("Choose the project first.");
-    if (!old && !every.value) {
-      const made = await api("jobs", { kind: "task", project: where.value, steps });
-      location.hash = "#/job/" + made.job_id;
+    const job = old || every.value || steps.length > 1 || (steps[0].check || "").trim();
+    if (job && !where.value) throw new Error("Choose the project this is for.");
+    if (old || every.value) {
+      const schedule = every.value ? { every: every.value, at: at.value, day: Number(day.value) } : null;
+      await api("workflows", { workflow_id: old?.workflow_id, name: old?.name || "", project: where.value, steps, schedule });
+      await refreshState();
+      location.hash = "#/repeats";
       return;
     }
-    const schedule = every.value ? { every: every.value, at: at.value, day: Number(day.value) } : null;
-    await api("workflows", { workflow_id: old?.workflow_id, name: title.value, project: where.value, steps, schedule });
-    await refreshState();
-    location.hash = "#/workflows";
-    if (!location.hash.endsWith("workflows")) route();
+    const made = await api("jobs", { kind: job ? "task" : "chat", project: where.value || null, steps });
+    location.hash = "#/job/" + made.job_id;
   }
   draw();
   refresh();
-  return { set(text) { steps.length = 1; steps[0] = { text }; draw(); list.querySelector("textarea").focus(); },
-    node: el("div", {}, list, button("+ Another step after this", () => { steps.push({ text: "" }); draw(); }, "link"), naming,
-      el("p"), el("div", { class: "row" }, where.node, every, day, at, el("span", { class: "right" }, go))) };
+  const more = el("details", { open: !!old }, el("summary", { class: "small" }, "More: check the result, add steps, repeat"),
+    checks, button("+ Another step after this", () => { steps.push({ text: "" }); draw(); }, "link"),
+    el("label", {}, "When"), el("div", { class: "row" }, every, day, at));
+  return el("div", { class: "card" }, list, el("p"),
+    el("div", { class: "row" }, where.node, el("span", { class: "right" }, go)), el("p"), more);
 }
 
 function start() {
-  const question = el("textarea", { placeholder: "Ask anything, or think something through", "aria-label": "Your message" });
-  const about = projectChoice("", { none: "About no project" });
-  const plan = planner();
-  async function ask() {
-    const made = await api("jobs", { kind: "chat", project: about.value || null, steps: [{ text: question.value }] });
-    location.hash = "#/job/" + made.job_id;
-  }
-  sendOnEnter(question, ask);
   show(
     ...needsCards().slice(0, 3),
-    el("h1", {}, "What shall we do?"),
+    el("h1", {}, "What do you need?"),
     state.engines.every((e) => e.state === "missing") && el("div", { class: "card ask" },
       el("p", {}, "No AI app was found on this computer. Continuum works with the ones you have: Claude Code, Codex, OpenCode or Gemini CLI. Install one, sign in to it, and come back.")),
-    el("div", { class: "card" }, el("h2", {}, "Talk"), question, el("p"),
-      el("div", { class: "row" }, about.node, el("span", { class: "right" }, button("Send", ask, "main")))),
-    el("div", { class: "card" }, el("h2", {}, "Get something done"), plan.node),
-    el("h2", {}, "Ideas"),
-    el("div", { class: "starts" }, STARTS.map(([title, text]) => button(title, () => plan.set(text)))));
+    composer());
+  main.querySelector("textarea").focus();
 }
 
 function sendOnEnter(box, send) {
@@ -306,44 +295,30 @@ function needs() {
     ...(cards.length ? cards : [el("p", { class: "soft" }, "Nothing. When work cannot continue without you, the question appears here.")]));
 }
 
-// ---- lists --------------------------------------------------------------------------------------------
+// ---- repeating work ---------------------------------------------------------------------------------
 
-function jobRow(j) {
-  return el("a", { href: "#/job/" + j.job_id }, el("span", { class: "title" }, j.title, " ",
-    el("span", { class: "soft small" }, name(j.project))),
-    el("span", { class: "status " + j.status }, STATUS[j.status] + (j.count > 1 && j.status === "running" ? `, step ${j.step + 1} of ${j.count}` : "")),
-    el("span", { class: "soft small" }, ago(j.updated_at)));
-}
-
-function tasks() {
-  const rows = state.jobs.filter((j) => j.kind === "task").map(jobRow);
-  show(el("h1", {}, "Tasks"),
-    rows.length ? el("div", { class: "list" }, rows) : el("p", { class: "soft" }, "No tasks yet. Start one on the first page."));
-}
-
-function workflows() {
-  show(el("h1", {}, "Workflows"),
-    el("p", { class: "soft" }, "Work you want done again: one or more steps, started by hand or at fixed times. Fixed times need this computer to be on; a missed time is caught up once."),
+function repeats() {
+  show(el("h1", {}, "Repeating work"),
+    el("p", { class: "soft" }, "Runs while this computer is on. A time missed while it was off is caught up once."),
     ...state.workflows.map((w) => el("div", { class: "card" },
       el("p", {}, el("strong", {}, w.name), " ", el("span", { class: "soft small" }, name(w.project))),
-      el("p", { class: "soft" }, `${w.steps_json.length} step${w.steps_json.length > 1 ? "s" : ""}, ` +
-        (w.when ? `${w.when}. Next: ${clock(w.next_due)}` : "started by hand")),
+      el("p", { class: "soft" }, w.when ? `${w.when}. Next: ${clock(w.next_due)}` : "Only when you start it"),
       w.note && el("p", { class: "event bad" }, w.note),
       el("div", { class: "row" },
         button("Run now", async () => { location.hash = "#/job/" + (await api(`workflows/${w.workflow_id}/run`, {})).job_id; }, "main"),
-        button("Change", () => { location.hash = "#/workflow/" + w.workflow_id; }),
+        button("Change", () => { location.hash = "#/repeat/" + w.workflow_id; }),
         button("Delete", async () => {
-          if (!confirm(`Delete the workflow "${w.name}"? Its past runs stay.`)) return;
+          if (!confirm(`Delete "${w.name}"? Its past runs stay.`)) return;
           await api(`workflows/${w.workflow_id}/delete`, {});
           await refreshAll();
         }, "right")))),
-    button("New workflow", () => { location.hash = "#/workflow/new"; }));
+    !state.workflows.length && el("p", { class: "soft" }, "Nothing repeats yet. Open New, then More, and choose when."));
 }
 
-function workflow(id) {
+function repeat(id) {
   const old = state.workflows.find((w) => w.workflow_id === id);
-  show(el("h1", {}, old ? "Change workflow" : "New workflow"),
-    planner(old || { steps_json: [{ text: "" }], name: "" }).node);
+  if (!old) { repeats(); return; }
+  show(el("h1", {}, old.name), composer(old));
 }
 
 function search() {
@@ -491,12 +466,17 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 function frame() {
   const waiting = state.needs.length + state.lost.length;
-  $("badge").hidden = !waiting;
+  $("needs").hidden = !waiting;
+  $("repeats").hidden = !state.workflows.length;
+  $("recent-title").hidden = !state.jobs.length;
   $("badge").textContent = waiting;
   const here = location.hash.split("/")[1] || "";
   for (const a of document.querySelectorAll("[data-nav]")) a.classList.toggle("on", a.dataset.nav === here);
-  $("chats").replaceChildren(...state.jobs.filter((j) => j.kind === "chat").slice(0, 25).map((j) =>
-    el("a", { href: "#/job/" + j.job_id, class: location.hash === "#/job/" + j.job_id ? "on" : "", title: j.title }, el("span", {}, j.title))));
+  $("recent").replaceChildren(...state.jobs.slice(0, 30).map((j) => {
+    const active = ["queued", "running", "waiting", "needs_you"].includes(j.status);
+    return el("a", { href: "#/job/" + j.job_id, class: location.hash === "#/job/" + j.job_id ? "on" : "", title: j.title },
+      el("span", {}, j.title), active && el("small", { class: "status " + j.status }, SHORT[j.status]));
+  }));
   const words = { ready: "ready", limit: "at its limit", sign_in: "not signed in", error: "had an error" };
   const present = state.engines.filter((e) => e.state !== "missing");
   $("engines").replaceChildren(...(present.length ? present.map((e) => el("div", { class: "engine", title: e.state === "sign_in" ? e.sign_in : "" }, e.name,
@@ -517,7 +497,7 @@ function route() {
   view = { stop() {} };
   const [, page = "", id = ""] = location.hash.split("/");
   frame();
-  const pages = { "": start, needs, tasks, workflows, search, workflow: () => workflow(id), job: () => job(id),
+  const pages = { "": start, needs, repeats, search, repeat: () => repeat(id), job: () => job(id),
     project: () => project(decodeURIComponent(location.hash.slice("#/project/".length))) };
   (pages[page] || start)();
 }
@@ -531,7 +511,7 @@ window.addEventListener("hashchange", () => { route(); main.focus({ preventScrol
       const page = location.hash.split("/")[1] || "";
       if (state === null) { await refreshAll(); continue; }
       // pages a person types on are never redrawn under them
-      if (await refreshState() && ["needs", "tasks", "workflows"].includes(page)) route();
+      if (await refreshState() && ["needs", "repeats"].includes(page)) route();
     } catch { /* the next round tries again */ }
   }
 })();

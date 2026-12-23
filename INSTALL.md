@@ -37,7 +37,7 @@ Its exit code is 0 when everything is connected.
 continuum app
 ```
 
-opens the app: talk, give tasks, plan work for fixed times, search everything. It uses the AI apps
+opens the app: one box for questions and work. It uses the AI apps
 you are signed in to and moves to another one when one reaches its limit. It asks before anything
 leaves your project. You can also keep using your AI apps directly:
 

@@ -782,6 +782,45 @@ publish` was held back in Claude Code and OpenCode. A job moved from an exhauste
 Codex. After `kill -9` no agent survived, and the job finished on the next start. Not verified:
 Windows, macOS, real models, start at login.
 
+## D-058 — Memory that comes by itself, and a search that finds
+
+**Context.** The owner wants the transition between chats to be the main thing, better core
+algorithms based on research, and the app kept but simplified.
+
+**Research (2026-12-23).** Read: abstracts and the sections used here.
+
+| Finding | Source | What follows |
+|---|---|---|
+| Coding agents did not use their memory tools at all (0 calls in 114 turns), although the store held what the task needed. Delivered by the program around them, it arrived in every run | [Delivery, Not Storage](https://arxiv.org/abs/2607.20972) (one task, few runs) | A handover must not depend on the next agent deciding to search |
+| Speaking only when it matters gave the best average over subjects on one benchmark, +6.8 points, though by less than a point. Always speaking and plain retrieval gained less | [Remember When It Matters](https://arxiv.org/abs/2607.08716) | A rule for silence, measured |
+| Matching weighted by the rarity of words beats meaning vectors for personal facts, because names and numbers are averaged away in a vector | [IMPRINT](https://arxiv.org/abs/2612.30095) | Rare words decide. On our data both together did best |
+| Related but outdated facts are a main source of wrong context | [T-MEM](https://arxiv.org/abs/2612.34037) | `replaced_by` on a match |
+| When two people disagree, both statements should stay until a person decides | [BeliefGraph](https://arxiv.org/abs/2612.36217) | For a shared team memory, if it is built |
+| Memory systems merge "my brother" of two speakers into one person | [My Mom Is Not Your Mom](https://arxiv.org/abs/2612.25673) | The same: keep who said it. We store quotes, never merged facts |
+| Context from the earlier agent cut the successor's steps by 20-59%; the raw record more than notes | [Handoff Debt](https://arxiv.org/abs/2606.02875) | Quotes with their source, not summaries |
+
+**Decision.**
+- **One ranking** (`coding/rank.py`) for agents' search, reminders and the app's search. Fusion
+  constant 20 and the share of 55% were chosen on the development half of LongMemEval.
+- **`coding_recall` searches the whole project.** The parameter `all_sessions` is gone: an agent
+  that does not know it is missing something cannot choose to widen the search.
+- **Reminders** in the hook of each message, for the four apps that accept added text. This is a
+  second exception to "a hook never waits for the database" (after the session start): at most
+  1.5 s per query, and every failure is silent.
+- **The larger embedding model was not taken:** 95.2% against 94.6% of needed chats on the
+  development half did not justify four times the download.
+- **The app has one box.** Plain words start a conversation; a check, further steps or a time
+  make it a job. The separate forms and pages for chats, tasks and workflows are gone. The
+  engine below is unchanged.
+- **Not built: a memory shared by an organisation.** Today people on one database see only their
+  own (RLS). Sharing needs the owner's decision on who sees whose words.
+
+**Verified.** LongMemEval, held-out half: 95.2% of needed chats found, before 37.6%
+([MEMORY-QUALITY.md](MEMORY-QUALITY.md) §9). With the real Claude Code, Codex, Gemini CLI and
+OpenCode and a stand-in for the AI services: a rule given in one chat reached the first request
+of a new chat in each of them. That trial also showed that an earlier copy of the same question
+pushed the answer out (fixed). Not verified: whether real models then do better work.
+
 ---
 
 _Continuum is proprietary and confidential. © 2026 the Continuum copyright holder. All rights reserved. See [LICENSE](../LICENSE)._

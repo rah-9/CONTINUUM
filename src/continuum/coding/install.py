@@ -70,8 +70,8 @@ APP_HOOKS: dict[str, dict[str, Any]] = {
     },
     "gemini": {
         "file": ".gemini/settings.json", "command": "continuum hook gemini-cli",
-        "events": ("SessionStart", "BeforeTool", "AfterTool", "AfterAgent", "PreCompress",
-                   "SessionEnd"),
+        "events": ("SessionStart", "BeforeAgent", "BeforeTool", "AfterTool", "AfterAgent",
+                   "PreCompress", "SessionEnd"),
         "tool_events": {"BeforeTool", "AfterTool"}, "matcher": ".*",
         "timeout": 15_000,                      # Gemini CLI: milliseconds
         "extra": {},

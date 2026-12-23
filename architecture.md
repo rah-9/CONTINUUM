@@ -434,6 +434,9 @@ A person may then register checks.
 4. Around calls that may write, `snapshot.take` stores the working tree's content as a git tree (5 s limit).
    Outside git it uses a private store under `$CONTINUUM_HOME/snapshots`.
 5. The payload is redacted, written to the spool atomically, and a background drainer is started.
+6. When the user sends a message (Claude Code, Codex, Gemini CLI, OpenCode), `reminder` asks the database what
+   earlier chats surely hold on it and adds that to the message (`coding/recall.py`). At most 1.5 s per query;
+   any failure is silent.
 
 A hook exits 0 even on errors, which go to `$CONTINUUM_HOME/hooks.log`. The one exception is refusing a
 call for an unknown app, which uses exit code 2.
@@ -466,7 +469,7 @@ and deletes each one only after its transaction commits.
 | While working | `coding_note`, `coding_checkpoint`, `coding_add_task` | Notes are claims; a checkpoint also stores the observed repository state |
 | To prove work | `coding_run_check` | Runs the person-registered command without a shell and records the code fingerprint |
 | To finish | `coding_complete_task` | **Refused** unless each check passed on the *current* code with its *current* definition |
-| To look back | `coding_recall`, `coding_show`, `coding_view_image` | Search everything; open one `[#N]`; see a stored image |
+| To look back | `coding_recall`, `coding_show`, `coding_view_image` | Search every session of the project; open one `[#N]`; see a stored image |
 
 The **fingerprint** (`coding/repo.py`) is a hash of the working tree's *content*. Committing the same content
 does not change it; any edit does. If git cannot be read, it raises an error instead of guessing.
@@ -821,9 +824,11 @@ Every file tracked by git when this was written is listed here.
 | File | Understanding |
 |---|---|
 | `src/continuum/coding/__init__.py` | Exports the service |
-| `src/continuum/coding/service.py` | **The centre of part B**: sessions, tasks, checks, capture, activity, recall, brief, erasure. Each append locks the session row for a gapless sequence |
+| `src/continuum/coding/service.py` | **The centre of part B**: sessions, tasks, checks, capture, activity, brief, erasure. Each append locks the session row for a gapless sequence |
 | `src/continuum/coding/models.py` | The 18 coding event types and `RepoState` |
-| `src/continuum/coding/hooks.py` | Hook entry: fast path, drainer, output format per app (§6.2–6.3) |
+| `src/continuum/coding/rank.py` | Which statements answer a question: rare words (BM25), meaning, their fusion, and when it is sure enough to speak unasked |
+| `src/continuum/coding/recall.py` | `search` (coding_recall) and `remind` (what a new message is told); finds candidates in PostgreSQL |
+| `src/continuum/coding/hooks.py` | Hook entry: fast path, drainer, reminders, output format per app (§6.2–6.3) |
 | `src/continuum/coding/activity.py` | One record shape for all apps; classifies tools and shell commands, seeing through `sudo`, `bash -c`, `npx`, `git -C` |
 | `src/continuum/coding/spool.py` | Local queue, file lock, background start, deny lists |
 | `src/continuum/coding/recorder.py` | Writes tool calls, results, blobs, media, file changes and unresolved calls, each once |
@@ -873,6 +878,7 @@ All 17 use `continuum_lab.registry:lab_task` with fake models, so they run local
 | `eval/continuum_lab/metrics.py` | Confidence intervals and paired comparison |
 | `eval/continuum_lab/report.py` | Markdown report |
 | `eval/continuum_lab/memory_bench.py` | Plants facts in long chats and measures what reaches the brief |
+| `eval/continuum_lab/recall_bench.py` | Runs the real search on the public LongMemEval questions |
 | `eval/continuum_lab/digest_bench.py` | Measures which kinds of facts the digest keeps |
 | `eval/continuum_lab/mock_services/__init__.py`, `eval/continuum_lab/mock_services/base.py` | File-backed services with scripted faults (lost ack, late commit, read lag) and a ground-truth log |
 | `eval/continuum_lab/mock_services/object_store.py`, `eval/continuum_lab/mock_services/database.py`, `eval/continuum_lab/mock_services/messages.py` | The three mock services |
@@ -975,6 +981,7 @@ All 17 use `continuum_lab.registry:lab_task` with fake models, so they run local
 | `tests/integration/test_scenarios.py`, `tests/integration/test_capture_review.py`, `tests/integration/test_lossless_memory.py` | App switches, outages, abrupt ends; capture defects; nothing cut away |
 | `tests/integration/test_working_memory.py` | Model memory with fake and local servers; no model call without opting in |
 | `tests/integration/test_isolation.py`, `tests/integration/test_privacy.py`, `tests/integration/test_upgrade.py` | People separated; erasure; old databases upgrade |
+| `tests/integration/test_recall.py` | Search in plain words across sessions; reminders: given, silent, once, per app |
 | **Integration: app** | |
 | `tests/integration/test_app.py` | Limits, crashes, lost results, schedules, cancelling, access; with stand-in agents as real processes |
 | **Other layers** | |
@@ -1015,7 +1022,7 @@ All 17 use `continuum_lab.registry:lab_task` with fake models, so they run local
 | Standalone skill | `pytest standalone-skills/agent-continuity/tests` |
 
 **Result when this document was written** (Python 3.12, PostgreSQL 16, Linux): `ruff` and `mypy` clean;
-687 tests passed, including the standalone skill's, and 5 were skipped (the live-provider tests).
+700 tests passed, including the standalone skill's, and 5 were skipped (the live-provider tests).
 
 CI does not run on pushes. Start it under **Actions → CI → Run workflow**. A release is made by pushing a
 tag that matches the version in `pyproject.toml`.

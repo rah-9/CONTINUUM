@@ -231,6 +231,40 @@ real-world check of the "hooks never break the agent, and catch up" design.
   per row and is deterministic.
 - **GPT not measured here** (no OpenAI access in this environment).
 
+## 9. Finding the right message: LongMemEval
+
+[LongMemEval](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned) is a public set
+of questions about long chat histories (about 48 chats, 490 messages each). It says which
+messages hold the answer. We ran Continuum's real search on PostgreSQL. Constants were chosen on
+every other question; the numbers are from the 235 others.
+
+| Held-out half | Before (rc6) | Now, words only | **Now** |
+|---|---|---|---|
+| Chats needed for the answer among the first 5 | 37.6% | 91.2% | **95.2%** |
+| Every needed chat among the first 5 | 23.0% | 84.3% | **90.6%** |
+| A message with the answer among the first 8 | 25.5% | 87.2% | **93.2%** |
+| Time per search | 0.26 s | 0.22 s | **0.23 s** |
+
+The old search wanted every word of a question in one message, and otherwise counted matching
+words, "what" and "the" included. The first run on this half gave 94.8%; the small fixes after
+it came from a trial with real programs, not from these questions. "Words only" was measured
+before those fixes.
+
+**Reminders** (nobody asked for a search):
+
+| Held-out half | |
+|---|---|
+| A reminder from a needed chat was given | 68.5% |
+| A reminder was given although the chats with the answer had been taken out | 17.0% |
+
+So about one in three times the agent still has to search by itself, and about one time in six
+an unhelpful quote of up to 320 characters is shown.
+
+**What this does not show.** These are everyday chats, not coding sessions. Finding is measured,
+not answering, so the numbers cannot be compared with published answer scores. English only.
+
+Rerun: `python -m continuum_lab.recall_bench longmemeval_s_cleaned.json`.
+
 ---
 
 _Continuum is proprietary and confidential. © 2026 the Continuum copyright holder. All rights reserved. See [LICENSE](../LICENSE)._

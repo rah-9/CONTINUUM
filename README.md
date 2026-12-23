@@ -10,9 +10,11 @@ Continuum keeps an AI agent's work **outside the chat**, so you can switch model
    - what was **decided**, and the last agent's report
    - what is **missing or changed** since
 
+   And when you ask something an earlier chat already settled, the next model is told at once, without having to search.
+
    It does not need to re-read the codebase. This works even if the previous agent never used Continuum and its chat ended without warning, because your app's hooks (Claude Code, Codex, Gemini CLI, Cursor, OpenCode, VS Code) record the conversation and every tool call. If a push, deploy or other external action lost its result, new external actions are **blocked until a person checks**, so nothing is done twice.
 2. **Runtime continuity.** Long-running agent tasks keep their verified milestones and a ledger of external effects. After a crash, timeout or model switch, valid work is reused, and an uncertain side effect is reconciled **before** any new write. Nothing is sent twice.
-3. **The app** (`continuum app`). One place for everyday work with the AI apps you already have: chats, tasks, multi-step workflows, schedules and search. When one app reaches its usage limit, the next carries on. An agent never pushes, publishes or sends by itself: you allow the exact command, and Continuum runs it once. More: [`docs/APP.md`](docs/APP.md).
+3. **The app** (`continuum app`). One place for everyday work with the AI apps you already have: one box for questions and work, with steps, schedules and search when you need them. When one app reaches its usage limit, the next carries on. An agent never pushes, publishes or sends by itself: you allow the exact command, and Continuum runs it once. More: [`docs/APP.md`](docs/APP.md).
 
 Continuum's default memory uses **no LLM**. Memory is your own words (captured by your app's hooks), what the agent did (recorded by the app, file changes observed by Continuum), what the working agent records (decisions, next steps) and facts Continuum observes (git, check results). Plain code assembles them, so there is no extra model cost. The algorithm and its scenario matrix: [`docs/MEMORY-ALGORITHM.md`](docs/MEMORY-ALGORITHM.md).
 
@@ -23,6 +25,10 @@ Continuum's default memory uses **no LLM**. Memory is your own words (captured b
 Every number below comes from a test or a trial in this repository, with the method
 written down so it can be rerun. Details: [real model trials](docs/HANDOFF-TRIALS.md) and
 [how well the memory works](docs/MEMORY-QUALITY.md).
+
+### Finding the right memory
+
+On the public [LongMemEval](https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned) questions kept back from tuning, Continuum puts **95.2%** of the chats needed for the answer among its first five results (1.0.0rc6: 37.6%), with no language model. This measures finding, not answering ([details](docs/MEMORY-QUALITY.md)).
 
 ### Real model switches
 
@@ -324,7 +330,7 @@ API keys come only from the environment. They are redacted before anything is st
 
 ## Verified
 
-`make check`: ruff and `mypy --strict` clean, **687 passed** (5 live-provider tests are opt-in) on Linux
+`make check`: ruff and `mypy --strict` clean, **700 passed** (5 live-provider tests are opt-in) on Linux
 (1.0.0rc7). Windows and macOS run in CI, started by hand; not yet run for this version. The layers:
 - unit
 - integration

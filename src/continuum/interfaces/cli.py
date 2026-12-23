@@ -161,11 +161,11 @@ def build_parser() -> argparse.ArgumentParser:
     fg.add_argument("--yes", action="store_true", help="confirm: erasure cannot be undone")
     er = csub.add_parser("erasures", help="list erasure tombstones (no content)")
     er.add_argument("--limit", type=int, default=50)
-    rcl = csub.add_parser("recall", help="search everything the session remembers")
+    rcl = csub.add_parser("recall", help="search everything remembered about a project")
     rcl.add_argument("query")
     rcl.add_argument("--repo", default=".")
     rcl.add_argument("--session")
-    rcl.add_argument("--all", action="store_true", help="every session of this repository")
+    rcl.add_argument("--all", action="store_true", help=argparse.SUPPRESS)  # now the default
     rcl.add_argument("--limit", type=int, default=8)
     rcl.add_argument("--since", help="ISO date or time")
     rcl.add_argument("--until", help="ISO date or time")
@@ -490,8 +490,8 @@ def _coding(sdk: Continuum, args: argparse.Namespace) -> int:
         case "recall":
             _print(coding.recall(args.query, session_id=args.session,
                                  repo_path=None if args.session else args.repo,
-                                 all_sessions=args.all, limit=args.limit,
-                                 since=args.since, until=args.until))
+                                 limit=args.limit, since=args.since,
+                                 until=args.until))
         case "show":
             _print(coding.show(args.session, seq=args.seq, blob=args.blob,
                                offset=args.offset))

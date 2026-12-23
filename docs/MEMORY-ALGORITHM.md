@@ -534,12 +534,42 @@ sentences also end at the Devanagari, Arabic and CJK marks. About 0.1-0.2 s for 
   app puts in the new chat's context before the model's first turn. No tool call needed.
 - **Every app:** the rules in `AGENTS.md` (also imported by `CLAUDE.md`) tell the model to
   call `coding_resume` first. That records which model joined and returns the same brief.
-- **Searching older memory:** `coding_recall(query, since, until)` (D-043) searches every
-  event (goals, tasks, notes, both sides of the chat, tool inputs and results, file changes,
-  compaction) and every stored full output and diff: PostgreSQL full-text search (English
-  stemming) merged with exact matching for identifiers. Ranking: distinct words matched,
-  then text rank, then newest. `coding_show(session_id, seq=N | blob=...)` opens any `[#N]`
-  in the brief, or a stored output or diff, in pages.
+- **While the chat goes on:** each message gets a reminder when an earlier chat surely holds
+  something on it (3.7). No tool call needed.
+- **Searching older memory:** `coding_recall(query, since, until)` (3.7).
+  `coding_show(session_id, seq=N | blob=...)` opens any `[#N]` in the brief, or a stored
+  output or diff, in pages.
+
+### 3.7 Finding what matters: search and reminders (`rank`, `recall`; D-058)
+
+Everything of the project is searched: every session of this folder or this remote, open or
+closed, and only this person's.
+
+```
+candidates = events holding any query word, those with the rarest words first (300, from the
+             text index), the same for stored outputs and diffs (30), and the whole current
+             session (identifiers are also found by their parts: "user by id" -> getUserById)
+words(d)   = BM25 (k1 1.2, b 0.75) over stemmed words, without filler; a beginning of a longer
+             word counts half; a code, path or identifier also counts as a whole, so
+             ERR_QUOTA_42 beats ERR_QUOTA_43
+meaning(d) = closeness of the small local embedding model, for what people and agents said;
+             only for a query of 3 or more words, and only if the model is installed
+order      = sum of 1 / (20 + rank) over both lists; the newer one wins a tie
+```
+
+A match that the user changed later ("port 5000 instead of 4000") carries `replaced_by`, by the
+same rule as the brief (3.4).
+
+**Reminders.** When a message is sent, the app's hook asks the same index about each of its
+sentences and adds at most three quotes, with the date and `[session #N]`. A statement is shown
+only if it holds at least two words of the sentence and at least 55% of what the sentence names,
+weighted by rarity. A word this project never used counts as missing, so a new subject gets
+silence. Never shown: this chat's own messages, what this chat was already told, messages the
+user took back, and a statement that only repeats the question. The database may take 1.5 s,
+then the message goes on without a reminder. Claude Code, Codex, Gemini CLI and OpenCode can add
+text to a message. Cursor, VS Code and Antigravity get the brief only.
+
+Measured on a public benchmark: [MEMORY-QUALITY.md](MEMORY-QUALITY.md) §9.
 
 ## 4. Cost
 
@@ -549,7 +579,8 @@ sentences also end at the Devanagari, Arabic and CJK marks. About 0.1-0.2 s for 
 | locate | 1 indexed query; +2 git calls only when no session is at the path |
 | capture hook | at a turn's end the newest 2 MiB of the transcript; 1 transaction |
 | brief | 1 journal read + fingerprint + code map (3 git calls) |
-| recall | 1 journal read per session searched; no index to maintain |
+| recall | the current session read once, other sessions through the text index: 0.2 s in a history of about 500 messages (measured), more for a very long session |
+| reminder | 0.5-0.8 s per message, most of it starting the program and connecting (measured) |
 | working memory | in the background: one model call per new part of up to ~25k tokens; none when fewer than 3,000 new characters |
 | session digest | at brief time, no model: ~0.15 s for a 1M-character session |
 | tokens | compact brief ~0.7k–1.8k for chats up to 80 messages, ~3k at 160 (measured); full JSON < 10k |

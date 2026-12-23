@@ -16,6 +16,7 @@ proposed --yes--> approved --> in_flight --> done | failed (nothing happened) | 
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any
 
@@ -23,6 +24,8 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from continuum.app import schedule as when
+from continuum.coding.rank import Words, query_words
+from continuum.coding.recall import snippet
 from continuum.coding.repo import canonical_root
 from continuum.core.clock import Clock
 from continuum.core.errors import (
@@ -37,6 +40,7 @@ from continuum.core.store import Store
 
 MAX_TEXT = 200_000
 MAX_STEPS = 30
+SEARCHED = 400            # matches looked at before the best are chosen
 FINISHED = ("done", "cancelled")
 STATE_FIELDS = ("status", "step", "note", "wait_until", "title")
 ACTION_NEXT = {
@@ -396,28 +400,41 @@ class Jobs:
     # ---- search --------------------------------------------------------------------------
 
     def search(self, words: str, limit: int = 40) -> list[Row]:
-        """Every chat, task and project history at once, whichever AI app it happened in."""
+        """Every chat, task and project history at once, whichever AI app it happened in,
+        ranked like the agents' own search (``coding/rank.py``)."""
         words = words.strip()[:300]
-        if not words:
+        if not query_words(words):
             return []
-        mark = "StartSel=\x02, StopSel=\x03, MaxWords=30, MinWords=12"
         with self.store.read() as q:
-            return q._all(
-                "WITH query AS (SELECT websearch_to_tsquery('english', %(w)s) AS q), hits AS ("
+            found = q._all(
+                "WITH asked AS (SELECT string_agg(quote_literal(lexeme), ' | ')::tsquery AS q "
+                "FROM unnest(to_tsvector('english', %(w)s))), hits AS ("
                 " SELECT 'job' AS source, j.job_id AS id, j.title, j.project, e.type, "
                 "  e.occurred_at AS at, e.payload_json - 'state' AS p, ts_rank(e.search, q) AS r"
-                " FROM query, app_events e JOIN app_jobs j USING (job_id)"
+                " FROM asked, app_events e JOIN app_jobs j USING (job_id)"
                 " WHERE e.search @@ q AND j.owner_role = current_user"
                 " UNION ALL SELECT 'project', s.session_id, s.goal, s.repo_root, e.type, "
                 "  e.occurred_at, e.payload_json, ts_rank(e.search, q)"
-                " FROM query, coding_events e JOIN coding_sessions s USING (session_id)"
+                " FROM asked, coding_events e JOIN coding_sessions s USING (session_id)"
                 " WHERE e.search @@ q AND s.owner_role = current_user)"
-                " , best AS (SELECT * FROM hits ORDER BY r DESC, at DESC LIMIT %(n)s)"
-                " SELECT source, id, title, project, type, at, ts_headline('english', "
-                "  left(COALESCE(p->>'text', p->>'goal', p->>'output', "
-                "  p->>'command', p->>'summary', p::text), 20000), q, %(m)s) AS snippet "
-                " FROM best, query ORDER BY r DESC, at DESC",
-                {"w": words, "n": limit, "m": mark})  # type: ignore[arg-type]
+                " SELECT source, id, title, project, type, at, left(COALESCE(p->>'text', "
+                "  p->>'goal', p->>'output', p->>'command', p->>'summary', p::text), 20000) "
+                "  AS text FROM hits ORDER BY r DESC, at DESC LIMIT %(n)s",
+                {"w": words, "n": SEARCHED})  # type: ignore[arg-type]
+        found.sort(key=lambda h: h["at"])
+        ranking = Words(words, [h["text"] for h in found])
+        out = []
+        for i in ranking.order()[:limit]:
+            text = found[i].pop("text")
+            out.append({**found[i], "snippet": _marked(snippet(text, ranking, 240), ranking)})
+        return out
+
+
+def _marked(text: str, ranking: Words) -> str:
+    """The words that were found, between the marks the screens look for."""
+    words = "|".join(re.escape(w) for w in ranking.words)
+    text = text.replace("\x02", "").replace("\x03", "")
+    return re.sub(rf"(?i)(?<![a-z0-9])(?:{words})\w*", "\x02\\g<0>\x03", " ".join(text.split()))
 
 
 def _clean(value: Any) -> Any:

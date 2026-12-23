@@ -3,13 +3,16 @@
 `continuum app` opens it in the browser. It runs in the background on this computer only, keeps
 working when the browser is closed, and ends with `continuum app stop`.
 
-| Part | What it is for |
-|---|---|
-| **Talk** | A chat, about a project or about nothing in particular. Each answer can come from another AI app; the conversation moves with it |
-| **Get something done** | A task in a project: one or more steps, each with an optional command that must succeed |
-| **Workflows** | The same, saved: started by hand, or every hour, day, weekday or week |
-| **Needs you** | The questions only a person can answer |
-| **Search** | Every chat, task and project history, whichever AI app it happened in |
+There is one box: **What do you need?** Ask something or say what should be done, with or without a
+project. That starts a conversation, and the AI app does the work in it. Under **More** you can
+
+- name a command that must succeed before the work counts as done,
+- add steps that follow each other,
+- have it repeated every hour, day, weekday or week.
+
+**Search** covers every conversation and project history, whichever AI app it happened in.
+**Needs you** appears when there is a question only a person can answer, **Repeating work** when
+something repeats.
 
 The work is done by the AI apps already installed and signed in: Claude Code, Codex, OpenCode,
 Gemini CLI. Continuum needs no key and picks the app itself.

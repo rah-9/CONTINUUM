@@ -184,12 +184,11 @@ class McpFacade:
         return self._guard(lambda: {"sessions": self.sdk.coding.sessions(repo_path)})
 
     def coding_recall(self, query: str, session_id: str | None = None,
-                      repo_path: str | None = None, all_sessions: bool = False,
-                      limit: int = 8, since: str | None = None,
-                      until: str | None = None) -> dict[str, Any]:
+                      repo_path: str | None = None, limit: int = 8,
+                      since: str | None = None, until: str | None = None) -> dict[str, Any]:
         return self._guard(lambda: self.sdk.coding.recall(
-            query, session_id=session_id, repo_path=repo_path, all_sessions=all_sessions,
-            limit=limit, since=since, until=until))
+            query, session_id=session_id, repo_path=repo_path, limit=limit, since=since,
+            until=until))
 
     def coding_show(self, session_id: str, seq: int | None = None, blob: str | None = None,
                     offset: int = 0) -> dict[str, Any]:
@@ -325,16 +324,15 @@ def run_stdio(sdk: Continuum) -> None:
 
     @server.tool()
     def coding_recall(query: str, session_id: str | None = None,
-                      repo_path: str | None = None, all_sessions: bool = False,
-                      limit: int = 8, since: str | None = None,
-                      until: str | None = None) -> dict[str, Any]:
-        """Search everything the coding session remembers: what the user said in earlier
-        chats, notes, decisions, every tool call's input and full output, diffs, check
-        output. Full-text and exact matches; ``since``/``until`` are ISO dates. Read-only.
-        Use it instead of re-reading the repository when the brief does not show
-        something."""
-        return facade.coding_recall(query, session_id, repo_path, all_sessions, limit, since,
-                                    until)
+                      repo_path: str | None = None, limit: int = 8,
+                      since: str | None = None, until: str | None = None) -> dict[str, Any]:
+        """Search everything remembered about this project, from every earlier chat and AI
+        app: what the user said, notes, decisions, every tool call's input and full output,
+        diffs, check output. Ask in plain words, or give an identifier or error code.
+        ``replaced_by`` on a match means the user changed it later. ``since``/``until`` are
+        ISO dates. Read-only. Use it instead of re-reading the repository when the brief does
+        not show something."""
+        return facade.coding_recall(query, session_id, repo_path, limit, since, until)
 
     @server.tool()
     def coding_show(session_id: str, seq: int | None = None, blob: str | None = None,

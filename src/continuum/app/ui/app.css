@@ -24,6 +24,7 @@ body { margin: 0; min-height: 100vh; display: grid; grid-template-columns: 250px
 #side .brand { font-weight: 700; font-size: 17px; margin-bottom: 8px; }
 #side h2 { font-size: 13px; color: var(--soft); margin: 22px 10px 4px; font-weight: 600; }
 #badge { background: var(--ask); color: var(--bg); border-radius: 9px; padding: 0 7px; font-size: 12px; }
+#side small.status { margin-left: auto; font-size: 12px; }
 .engine { font-size: 14px; }
 .engine small { color: var(--soft); margin-left: auto; text-align: right; }
 main { padding: 34px clamp(16px, 5vw, 64px) 80px; max-width: 960px; width: 100%; outline: none; }
@@ -77,8 +78,6 @@ details summary { cursor: pointer; color: var(--soft); }
 .table { overflow-x: auto; }
 .md table { border-collapse: collapse; margin: 0 0 10px; font-size: 14px; }
 .md td, .md th { border: 1px solid var(--line); padding: 5px 9px; text-align: left; }
-.starts { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
-.starts button { text-align: left; }
 mark { background: var(--ask-bg); color: var(--ask); }
 #toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--text);
   color: var(--bg); padding: 10px 18px; border-radius: 9px; max-width: 90vw; }
@@ -92,7 +91,8 @@ dialog::backdrop { background: rgb(0 0 0 / .45); }
   body { display: block; }
   #side { position: static; height: auto; display: flex; flex-wrap: wrap; padding: 10px; border: 0;
     border-bottom: 1px solid var(--line); }
-  #side h2, #chats, #engines { display: none; }
+  #side h2, #engines { display: none; }
+  #recent { width: 100%; max-height: 104px; overflow-y: auto; }
   #side .brand { width: 100%; margin: 0; }
   main { padding-top: 20px; }
   .bubble.me { margin-left: 0; }

@@ -117,6 +117,34 @@ def sweep_marks() -> None:
         with contextlib.suppress(OSError):
             if time.time() - mark.stat().st_mtime > 6 * REPEAT_SECONDS:
                 mark.unlink()
+    folder = spool_dir() / "told"
+    for file in folder.glob("*") if folder.is_dir() else ():
+        with contextlib.suppress(OSError):
+            if time.time() - file.stat().st_mtime > TOLD_SECONDS:
+                file.unlink()
+
+
+TOLD_SECONDS = 14 * 86400.0
+
+
+def _told_file(chat: str | None) -> Path:
+    return spool_dir() / "told" / hashlib.sha256((chat or "").encode()).hexdigest()[:32]
+
+
+def told(chat: str | None) -> set[str]:
+    """What a chat was already reminded of: nothing is said twice in one chat."""
+    try:
+        return set(_told_file(chat).read_text(encoding="utf-8").split()) if chat else set()
+    except OSError:
+        return set()
+
+
+def tell(chat: str | None, items: set[str]) -> None:
+    if not chat:
+        return
+    file = _told_file(chat)
+    file.parent.mkdir(exist_ok=True)
+    file.write_text("\n".join(sorted(items)), encoding="utf-8")
 
 
 def pending() -> list[Path]:

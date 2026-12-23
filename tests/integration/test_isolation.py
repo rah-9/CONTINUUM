@@ -84,7 +84,7 @@ def test_each_person_sees_only_their_own_memory_in_the_same_repository(people, t
     assert "OAuth" not in people.bob.brief(b)["markdown"]
     with pytest.raises(NotFoundError):
         people.bob.brief(a)
-    assert people.bob.recall("OAuth", repo_path=repo, all_sessions=True)["total_matches"] == 0
+    assert people.bob.recall("OAuth", repo_path=repo)["total_matches"] == 0
     assert [s["session_id"] for s in people.bob.sessions()] == [b]
     with _raw(people, "bob") as conn:                    # raw SQL is narrowed too
         events = conn.execute(b"SELECT DISTINCT session_id FROM coding_events").fetchall()
