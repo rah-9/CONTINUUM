@@ -219,3 +219,11 @@ def test_app_notifications_are_never_the_users_words():
     assert clean_user_text("<task-notification><task-id>a1</task-id><status>completed"
                            "</status></task-notification>") == ""
     assert clean_user_text("<bash-input>ls</bash-input><bash-stdout>a.py</bash-stdout>") == ""
+
+
+def test_gemini_wraps_our_own_brief_around_the_prompt_and_only_the_prompt_is_kept():
+    """Seen in Gemini CLI 0.74: the injected brief came back as the user's words, so each
+    session's memory quoted the one before."""
+    brief = "# Continuum coding brief\n- **#1:** \"use tabs\"\n"
+    assert clean_user_text(f"<hook_context>{brief}</hook_context>\n\ncarry on") == "carry on"
+    assert clean_user_text("<session_context>\nThis is the Gemini CLI.\n</session_context>") == ""

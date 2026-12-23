@@ -47,7 +47,8 @@ _INJECTED_TAGS = ("system-reminder", "environment_context", "user_instructions",
                   "command-args", "local-command-stdout", "local-command-stderr",
                   "local-command-caveat", "ide_selection", "ide_opened_file",
                   "ide_diagnostics", "INSTRUCTIONS", "turn_aborted", "session-start-hook",
-                  "task-notification", "bash-input", "bash-stdout", "bash-stderr")
+                  "task-notification", "bash-input", "bash-stdout", "bash-stderr",
+                  "hook_context", "session_context")          # Gemini CLI: hook output, setup
 _INJECTED_BLOCK = re.compile(
     r"<(" + "|".join(re.escape(t) for t in _INJECTED_TAGS) + r")(?:\s[^>]*)?>.*?</\1>",
     re.S)

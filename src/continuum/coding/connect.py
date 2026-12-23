@@ -18,6 +18,7 @@ Rules every step follows:
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import re
@@ -113,12 +114,12 @@ def _edit_json(path: Path, change: Callable[[Json], None]) -> None:
         raise Skip(f"{path} has comments or is not valid JSON; not touched") from exc
     if not isinstance(data, dict):
         raise Skip(f"{path} is not a JSON object; not touched")
-    before = json.dumps(data)
+    before = copy.deepcopy(data)
     try:
         change(data)
     except (AttributeError, TypeError) as exc:
         raise Skip(f"{path} has an unexpected structure; not touched") from exc
-    if json.dumps(data) != before:
+    if data != before:                          # the order of keys is not a change
         _write(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
@@ -257,8 +258,10 @@ def _antigravity(command: str | None) -> None:
     rules = Path.home() / ".gemini" / "GEMINI.md"
     old = rules.read_text(encoding="utf-8") if rules.exists() else ""
     new = unmanaged(old) if command is None else managed(old, ANTIGRAVITY_RULES)
-    if new != old:
+    if new != old and new:
         _write(rules, new)
+    elif new != old:                                    # it held nothing but our block
+        rules.unlink()
 
     def change(data: Json) -> None:
         data.pop("continuum", None)                      # our own named group of hooks
