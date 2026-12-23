@@ -11,6 +11,7 @@ from continuum.core.clock import SystemClock
 from continuum.core.ids import RandomIds
 from continuum.core.runtime import Decision, RunResult, Runtime, RuntimeConfig
 from continuum.core.store import Store
+from continuum.interfaces import database
 from continuum.interfaces.registry import TaskBinding, TaskRegistry, load_live_router
 from continuum.interfaces.settings import Settings
 from continuum.models.base import ModelRouter
@@ -24,8 +25,9 @@ class Continuum:
         self.settings = settings or Settings()
         self.clock = SystemClock()
         self.ids = RandomIds()
-        self.store = store or Store(self.settings.database_url, schema=self.settings.db_schema,
-                                    clock=self.clock, ids=self.ids,
+        self.store = store or Store(database.resolve(self.settings.database_url,
+                                                     self.settings.home),
+                                    schema=self.settings.db_schema, clock=self.clock, ids=self.ids,
                                     pool_timeout_seconds=self.settings.db_timeout_seconds)
         self.registry = registry or TaskRegistry(self.settings.config_dir, self.settings.home)
         self.coding = CodingContinuity(self.store, clock=self.clock, ids=self.ids)
@@ -104,10 +106,9 @@ class Continuum:
         except Exception as exc:  # report, never raise: doctor must always answer
             checks["database"] = {
                 "ok": False, "error": type(exc).__name__, "detail": str(exc)[:300],
-                "hint": "start PostgreSQL 14+ and point CONTINUUM_DATABASE_URL at it, e.g. "
-                        "`docker run -d --name continuum-pg -p 5432:5432 -e POSTGRES_USER="
-                        "continuum -e POSTGRES_PASSWORD=continuum -e POSTGRES_DB=continuum "
-                        "postgres:16` (see INSTALL.md)"}
+                "hint": "start your PostgreSQL (for the Docker one: `docker start "
+                        "continuum-pg`) or fix CONTINUUM_DATABASE_URL. If you never had "
+                        "one, `continuum connect new` sets up a private one"}
         if checks["database"]["ok"]:
             try:
                 with self.store.read() as q:

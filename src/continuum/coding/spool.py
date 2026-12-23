@@ -28,14 +28,29 @@ from pathlib import Path
 from typing import Any
 
 TMP_STALE_SECONDS = 3600
+DATABASE_FILE = "database.json"     # which PostgreSQL to use (interfaces/database.py)
 
 
 def home() -> Path:
-    return Path(os.environ.get("CONTINUUM_HOME") or Path.home() / ".continuum")
+    return Path(os.environ.get("CONTINUUM_HOME") or Path.home() / ".continuum").expanduser()
+
+
+def ensure_home(path: Path | None = None) -> Path:
+    """Create the home directory. A *new* one is marked, so that the first use may choose a
+    database; an unmarked one belongs to an earlier installation (D-056)."""
+    path = path or home()
+    if not path.is_dir():
+        path.mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(OSError):
+            os.chmod(path, 0o700)
+        with contextlib.suppress(FileExistsError), \
+                open(path / DATABASE_FILE, "x", encoding="utf-8") as fh:
+            fh.write('{"mode": "auto"}')
+    return path
 
 
 def spool_dir() -> Path:
-    path = home() / "spool"
+    path = ensure_home() / "spool"
     path.mkdir(parents=True, exist_ok=True)
     with contextlib.suppress(OSError):
         os.chmod(path, 0o700)
@@ -68,6 +83,42 @@ def write(entry: dict[str, Any]) -> Path:
     return folder / name
 
 
+REPEAT_SECONDS = 10.0     # hooks of one event run together; a real repeat comes later
+
+
+def already_reported(payload: dict[str, Any], source: str) -> bool:
+    """Whether another installation of our hooks (the person's own and a repository's can
+    both be active) has just reported this very payload. The same installation reporting it
+    again is a real repetition and is kept."""
+    folder = spool_dir() / "seen"
+    folder.mkdir(exist_ok=True)
+    digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    mark = folder / digest[:32]
+    try:
+        with open(mark, "x", encoding="utf-8") as fh:
+            fh.write(source)
+        return False
+    except FileExistsError:
+        pass
+    try:
+        fresh = time.time() - mark.stat().st_mtime < REPEAT_SECONDS
+        # empty: the other hook is between creating and writing it, so it is not ours
+        if fresh and mark.read_text(encoding="utf-8") != source:
+            return True
+        mark.write_text(source, encoding="utf-8")
+    except OSError:                                  # swept meanwhile: keep the report
+        pass
+    return False
+
+
+def sweep_marks() -> None:
+    folder = spool_dir() / "seen"
+    for mark in folder.glob("*") if folder.is_dir() else ():
+        with contextlib.suppress(OSError):
+            if time.time() - mark.stat().st_mtime > 6 * REPEAT_SECONDS:
+                mark.unlink()
+
+
 def pending() -> list[Path]:
     folder = spool_dir()
     # a writer killed between write and rename leaves a .tmp; nobody will finish it
@@ -98,8 +149,8 @@ class Lock:
     the kernel when its process exits, so it never goes stale and is never taken over
     while its holder is still working."""
 
-    def __init__(self, name: str = "drain") -> None:
-        self.path = spool_dir() / f"{name}.lock"
+    def __init__(self, name: str = "drain", folder: Path | None = None) -> None:
+        self.path = (folder or spool_dir()) / f"{name}.lock"
         self.fd: int | None = None
 
     def acquire(self) -> bool:

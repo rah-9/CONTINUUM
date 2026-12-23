@@ -102,7 +102,8 @@ def family(app: str) -> str:
     ``activity.from_hook``)."""
     name = app.lower()
     for prefix, fam in (("claude", "claude"), ("qwen", "claude"), ("codex", "codex"),
-                        ("gemini", "gemini"), ("cursor", "cursor")):
+                        ("gemini", "gemini"), ("cursor", "cursor"),
+                        ("copilot", "copilot"), ("antigravity", "antigravity")):
         if name.startswith(prefix):
             return fam
     return "generic"
@@ -114,7 +115,7 @@ def deny_output(app: str, reason: str) -> str:
     if fam == "cursor":
         return json.dumps({"permission": "deny", "user_message": reason,
                            "agent_message": reason})
-    if fam == "gemini":
+    if fam in ("gemini", "antigravity"):
         return json.dumps({"decision": "deny", "reason": reason})
     return json.dumps({"hookSpecificOutput": {
         "hookEventName": "PreToolUse", "permissionDecision": "deny",
@@ -128,6 +129,8 @@ def allow_output(app: str, event: str) -> str:
         return json.dumps({"permission": "allow"})
     if family(app) == "cursor" and event == "beforesubmitprompt":
         return json.dumps({"continue": True})
+    if family(app) == "antigravity":       # expects JSON; an empty object decides nothing
+        return "{}"
     return ""
 
 
@@ -136,7 +139,7 @@ def context_output(app: str, text: str) -> str:
     fam = family(app)
     if fam == "cursor":
         return json.dumps({"additional_context": text})
-    if fam in ("gemini", "codex"):       # Gemini: stdout must be JSON; Codex: JSON context
+    if fam in ("gemini", "codex", "copilot"):       # stdout must be JSON
         return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
                                                   "additionalContext": text}})
     return text
@@ -293,8 +296,7 @@ def _update_blocks(coding: Any, session_id: str) -> None:
 
 def _log(line: str) -> None:
     try:
-        home = Path(os.environ.get("CONTINUUM_HOME") or Path.home() / ".continuum")
-        home.mkdir(parents=True, exist_ok=True)
+        home = spool_mod.ensure_home()
         with (home / "hooks.log").open("a", encoding="utf-8") as fh:
             fh.write(time.strftime("%Y-%m-%dT%H:%M:%S ") + line.rstrip() + "\n")
     except OSError:
@@ -350,6 +352,8 @@ def fast(app: str, payload: dict[str, Any]) -> tuple[str, dict[str, Any] | None]
 
 def drain(coding: Any, *, deadline: float | None = None) -> int:
     """Apply spooled hook payloads in order. Returns how many were applied."""
+    from continuum.core.errors import PathContainmentError
+
     lock = spool_mod.Lock()
     # SessionStart waits for a running drainer to finish, so the brief is complete
     while not lock.acquire():
@@ -367,6 +371,8 @@ def drain(coding: Any, *, deadline: float | None = None) -> int:
             try:
                 handle(str(entry.get("app") or "generic")[:40], entry["payload"], coding,
                        entry.get("snapshot"))
+            except PathContainmentError:
+                pass   # a chat outside any project (hooks are installed for every folder)
             except Exception as exc:
                 if _database_down(exc):
                     raise   # keep the file and everything after it; retry later
@@ -379,6 +385,7 @@ def drain(coding: Any, *, deadline: float | None = None) -> int:
             path.unlink(missing_ok=True)
             applied += 1
             lock.touch()
+        spool_mod.sweep_marks()
     finally:
         lock.release()
     return applied
@@ -411,9 +418,21 @@ def _with_sdk(work: Any) -> Any:
         sdk.close()
 
 
+def _imported_by_cursor(app: str, payload: dict[str, Any]) -> bool:
+    """Cursor also runs Claude Code's hooks. When it has our own as well, those report."""
+    if family(app) != "claude" or "cursor_version" not in payload:
+        return False
+    try:
+        return "hook cursor" in (Path.home() / ".cursor/hooks.json").read_text(
+            encoding="utf-8")
+    except OSError:
+        return False
+
+
 def main(argv: list[str]) -> int:
-    """``continuum hook APP [PAYLOAD_JSON]`` (or ``--drain``). Exits 0, except when it
-    refuses a tool call for an app whose JSON refusal is unknown (exit 2)."""
+    """``continuum hook APP [--event NAME] [--user] [PAYLOAD_JSON]`` (or ``--drain``).
+    ``--user`` marks hooks written by ``continuum connect``. Exits 0, except when it refuses
+    a tool call for an app whose JSON refusal is unknown (exit 2)."""
     if os.environ.get("CONTINUUM_HOOKS", "").lower() in ("off", "0", "false"):
         return 0
     if argv[:1] == ["--drain"]:
@@ -422,21 +441,38 @@ def main(argv: list[str]) -> int:
         except Exception as exc:
             _log(f"drain: {_masked(exc)}")
         return 0
+    argv = list(argv)
+    source = "user" if "--user" in argv else "project"
+    if source == "user":
+        argv.remove("--user")
+    named_event = None
+    if "--event" in argv[:-1]:
+        at = argv.index("--event")
+        named_event = argv[at + 1]
+        del argv[at:at + 2]
     app = (argv[0] if argv else "generic")[:40]
     for stream in (sys.stdout, sys.stderr):    # also when called without the entry point
         if (getattr(stream, "encoding", "") or "").lower().replace("-", "") != "utf8" \
                 and hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
     try:
+        spool_mod.ensure_home()
         payload = parse_payload(argv[1] if len(argv) > 1 else None, sys.stdin)
-        out, entry = fast(app, payload)
+        if _imported_by_cursor(app, payload):
+            return 0
+        if named_event and family(app) == "antigravity":
+            payload = activity.from_antigravity(payload, named_event)
+        repeated = bool(payload) and spool_mod.already_reported(payload, source)
+        if repeated and _event(payload) == "sessionstart":
+            return 0
+        out, entry = fast(app, payload)      # a refusal must be given to every caller
         if _event(payload) == "sessionstart":
             def start(coding: Any) -> str:
                 drain(coding, deadline=time.monotonic() + SESSION_START_DRAIN_SECONDS)
                 return handle(app, payload, coding)
             brief = _with_sdk(start)
             out = context_output(app, brief) if brief else ""
-        elif entry is not None:
+        elif entry is not None and not repeated:
             spool_mod.write(entry)
             if os.environ.get("CONTINUUM_HOOKS_SYNC"):
                 _with_sdk(drain)

@@ -10,7 +10,6 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-DEFAULT_DSN = "postgresql://continuum:continuum@localhost:5432/continuum"
 _PROCESS_NONCE = uuid.uuid4().hex[:8]
 
 
@@ -31,8 +30,9 @@ def _default_config_dir() -> Path:
 
 @dataclass(frozen=True)
 class Settings:
+    # empty: chosen automatically (interfaces/database.py)
     database_url: str = field(
-        default_factory=lambda: os.environ.get("CONTINUUM_DATABASE_URL", DEFAULT_DSN))
+        default_factory=lambda: os.environ.get("CONTINUUM_DATABASE_URL", "").strip())
     db_schema: str = field(default_factory=lambda: os.environ.get("CONTINUUM_DB_SCHEMA",
                                                                   "public"))
     home: Path = field(default_factory=_default_home)

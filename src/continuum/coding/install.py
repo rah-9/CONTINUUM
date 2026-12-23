@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: LicenseRef-Continuum-Proprietary
 # Copyright (c) 2026 the Continuum copyright holder. All rights reserved.
-"""``continuum coding setup``: make a repository continuous across apps in one command.
+"""``continuum coding setup``: wire one *repository* for everyone who works in it.
+
+A person's own apps are connected once, for every repository, by ``continuum connect``
+(``connect.py``). This command is for teams and cloud containers, where the wiring has to
+travel with the repository. Both may be present: a call reported by both is kept once.
 
 Writes only project files, idempotently (re-running changes nothing):
 
@@ -51,6 +55,11 @@ args = ["mcp"]
 # Each app's events (its own names), which of them take a tool matcher, the matcher that
 # means "every tool", and the timeout in the app's unit.
 APP_HOOKS: dict[str, dict[str, Any]] = {
+    "claude": {
+        "file": ".claude/settings.json", "command": HOOK_COMMAND,
+        "events": CLAUDE_HOOK_EVENTS, "tool_events": TOOL_EVENTS, "matcher": "*",
+        "timeout": HOOK_TIMEOUT, "extra": {},
+    },
     "codex": {
         "file": ".codex/hooks.json", "command": "continuum hook codex",
         "events": ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse",
@@ -79,7 +88,7 @@ def agent_rules() -> str:
         encoding="utf-8")
 
 
-def _managed(existing: str, block: str) -> str:
+def managed(existing: str, block: str) -> str:
     """Replace the managed block, or append it; the rest of the file is untouched."""
     _validate_markers(existing)
     body = f"{BEGIN}\n{block.strip()}\n{END}"
@@ -102,7 +111,7 @@ def _validate_markers(text: str) -> None:
         raise ValueError("malformed Continuum managed markers; fix them before setup/teardown")
 
 
-def _unmanaged(text: str) -> str:
+def unmanaged(text: str) -> str:
     _validate_markers(text)
     if BEGIN not in text:
         return text
@@ -111,24 +120,8 @@ def _unmanaged(text: str) -> str:
     return head + (tail[1:] if tail.startswith("\n") else tail)
 
 
-def _claude_settings(existing: dict[str, Any]) -> dict[str, Any]:
-    hooks = existing.setdefault("hooks", {})
-    for event in CLAUDE_HOOK_EVENTS:
-        groups = hooks.setdefault(event, [])
-        present = any(h.get("command") == HOOK_COMMAND and h.get("type") == "command"
-                      for g in groups if isinstance(g, dict)
-                      for h in g.get("hooks", []) if isinstance(h, dict))
-        if not present:
-            group: dict[str, Any] = {"hooks": [{"type": "command", "command": HOOK_COMMAND,
-                                                "timeout": HOOK_TIMEOUT}]}
-            if event in TOOL_EVENTS:     # every tool, including MCP tools, skills, subagents
-                group = {"matcher": "*", **group}
-            groups.append(group)
-    return existing
-
-
-def _app_settings(existing: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
-    """Claude-style hook groups (Codex and Gemini CLI share the shape), merged."""
+def add_hooks(existing: dict[str, Any], spec: dict[str, Any]) -> dict[str, Any]:
+    """Claude Code's hook groups (Codex and Gemini CLI share the shape), merged."""
     hooks = existing.setdefault("hooks", {})
     for event in spec["events"]:
         groups = hooks.setdefault(event, [])
@@ -145,18 +138,19 @@ def _app_settings(existing: dict[str, Any], spec: dict[str, Any]) -> dict[str, A
     return existing
 
 
-def _cursor_settings(existing: dict[str, Any]) -> dict[str, Any]:
+def add_flat_hooks(existing: dict[str, Any], events: tuple[str, ...], command: str
+                   ) -> dict[str, Any]:
+    """A plain list of handlers per event (Cursor, VS Code / Copilot), merged."""
     existing.setdefault("version", 1)
     hooks = existing.setdefault("hooks", {})
-    for event in CURSOR_EVENTS:
+    for event in events:
         entries = hooks.setdefault(event, [])
-        if not any(h.get("command") == CURSOR_COMMAND for h in entries
-                   if isinstance(h, dict)):
-            entries.append({"command": CURSOR_COMMAND, "timeout": HOOK_TIMEOUT})
+        if not any(h.get("command") == command for h in entries if isinstance(h, dict)):
+            entries.append({"command": command, "timeout": HOOK_TIMEOUT})
     return existing
 
 
-JSON_FILES = (".claude/settings.json", *(s["file"] for s in APP_HOOKS.values()),
+JSON_FILES = (*(s["file"] for s in APP_HOOKS.values()),
               ".cursor/hooks.json", ".mcp.json")
 MANAGED_FILES = ("AGENTS.md", "CLAUDE.md", *JSON_FILES)
 
@@ -236,16 +230,16 @@ def _apply(root: Path, originals: dict[str, str | None], plan: dict[str, str | N
 def setup(repo: str, *, dry_run: bool = False) -> dict[str, Any]:
     root, originals, configs = _preflight(repo)
     plan: dict[str, str | None] = {}
-    plan["AGENTS.md"] = _managed(originals["AGENTS.md"] or "", agent_rules())
+    plan["AGENTS.md"] = managed(originals["AGENTS.md"] or "", agent_rules())
     old = originals["CLAUDE.md"] or ""
     if "@AGENTS.md" in old and BEGIN not in old:
         plan["CLAUDE.md"] = old
     else:
-        plan["CLAUDE.md"] = _managed(old, "Continuum rules for every model and chat: @AGENTS.md")
-    configs[".claude/settings.json"] = _claude_settings(configs[".claude/settings.json"])
+        plan["CLAUDE.md"] = managed(old, "Continuum rules for every model and chat: @AGENTS.md")
     for spec in APP_HOOKS.values():
-        configs[spec["file"]] = _app_settings(configs[spec["file"]], spec)
-    configs[".cursor/hooks.json"] = _cursor_settings(configs[".cursor/hooks.json"])
+        configs[spec["file"]] = add_hooks(configs[spec["file"]], spec)
+    configs[".cursor/hooks.json"] = add_flat_hooks(
+        configs[".cursor/hooks.json"], CURSOR_EVENTS, CURSOR_COMMAND)
     configs[".mcp.json"].setdefault("mcpServers", {}).setdefault(
         "continuum", {"command": "continuum", "args": ["mcp"]})
     for name, data in configs.items():
@@ -329,12 +323,10 @@ def teardown(repo: str, *, dry_run: bool = False) -> dict[str, Any]:
     for name in ("AGENTS.md", "CLAUDE.md"):
         old = originals[name]
         if old is not None and BEGIN in old:
-            text = _unmanaged(old)
+            text = unmanaged(old)
             plan[name] = text if text else None
         else:
             plan[name] = old
-    _remove_hooks(configs[".claude/settings.json"], CLAUDE_HOOK_EVENTS, HOOK_COMMAND,
-                  HOOK_TIMEOUT, tool_events=TOOL_EVENTS, matcher="*", extra={})
     for spec in APP_HOOKS.values():
         _remove_hooks(configs[spec["file"]], spec["events"], spec["command"], spec["timeout"],
                       tool_events=spec["tool_events"], matcher=spec["matcher"], extra=spec["extra"])

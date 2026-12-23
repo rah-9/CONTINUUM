@@ -18,6 +18,9 @@ Field maps (documented hook payloads, checked against each app's reference):
   ``mcp__<server>__<tool>``.
 * Gemini CLI: ``BeforeTool`` / ``AfterTool`` with ``tool_response`` holding ``llmContent``,
   ``returnDisplay``, ``error``; MCP tools are ``mcp_<server>_<tool>``.
+* VS Code / Copilot: Claude Code's fields. OpenCode: our plugin sends the same fields.
+* Antigravity: ``toolCall`` (``name``, ``args``), ``stepIdx``, ``conversationId``,
+  ``workspacePaths``; the event is on the command line (``from_antigravity``).
 * Cursor: ``beforeShellExecution`` / ``afterShellExecution`` (``command``, ``output``),
   ``beforeMCPExecution`` / ``afterMCPExecution`` (``tool_name``, ``tool_input``,
   ``result_json``), ``afterFileEdit`` (``file_path``, ``edits``).
@@ -62,16 +65,27 @@ READ_TOOLS = frozenset({
     "web_fetch", "save_memory",
     # Cursor and others
     "codebase_search", "file_search", "read_lints", "fetch", "view",
+    # OpenCode, VS Code (Copilot), Antigravity
+    "list", "lsp", "question", "grep_search", "semantic_search", "get_errors",
+    "manage_todo_list", "fetch_webpage", "get_terminal_output", "view_file", "search_web",
+    "read_url_content",
 })
 WRITE_TOOLS = frozenset({
     "edit", "multiedit", "write", "notebookedit", "apply_patch", "write_file", "replace",
     "edit_file", "str_replace_editor", "str_replace_based_edit_tool", "create_file",
-    "delete_file", "search_replace", "afterfileedit", "delete",
+    "delete_file", "search_replace", "afterfileedit", "delete", "patch",
+    "replace_string_in_file", "multi_replace_string_in_file", "insert_edit_into_file",
+    "replace_file_content", "multi_replace_file_content", "write_to_file",
 })
 SHELL_TOOLS = frozenset({"bash", "shell", "local_shell", "exec_command", "run_shell_command",
                          "container.exec", "unified_exec", "run_terminal_cmd", "terminal",
-                         "powershell", "write_stdin"})
-DELEGATE_TOOLS = frozenset({"task", "agent", "subagent", "spawn_agent"})
+                         "powershell", "write_stdin", "run_in_terminal", "run_command"})
+DELEGATE_TOOLS = frozenset({"task", "agent", "subagent", "spawn_agent", "runsubagent"})
+OWN_TOOLS = frozenset({
+    "coding_resume", "coding_start", "coding_brief", "coding_add_task",
+    "coding_set_task_status", "coding_complete_task", "coding_note", "coding_checkpoint",
+    "coding_run_check", "coding_recall", "coding_show", "coding_view_image",
+    "coding_sessions", "coding_close"})
 
 # MCP tools: a name that only reads (get_issue, list_files, search_code, ...) is a read;
 # anything else may write somewhere outside the repository.
@@ -152,7 +166,7 @@ def command_of(tool_input: Any) -> str | None:
             return tool_input or None
     if not isinstance(tool_input, dict):
         return None
-    value = tool_input.get("command", tool_input.get("cmd"))
+    value = tool_input.get("command", tool_input.get("cmd", tool_input.get("CommandLine")))
     if isinstance(value, list) and value and all(isinstance(v, str) for v in value):
         if len(value) == 3 and value[0].rsplit("/", 1)[-1] in ("bash", "sh", "zsh") \
                 and value[1] in ("-c", "-lc"):
@@ -220,10 +234,13 @@ def classify(tool: str, tool_input: Any = None) -> dict[str, Any]:
     if name.startswith("mcp_"):                          # Gemini CLI: mcp_<server>_<tool>
         rest = tool[4:]
         server, _, short = rest.partition("_")
-        return {"kind": "mcp", "server": server or None, "effect": _mcp_effect(short)}
+        return {"kind": "mcp", "server": server or None,
+                "effect": "read" if server == "continuum" else _mcp_effect(short)}
     if name.startswith("mcp:"):                          # Cursor: MCP:<tool>
         short = tool.split(":", 1)[1]
-        return {"kind": "mcp", "server": None, "effect": _mcp_effect(short)}
+        # no server name here; Continuum's own journal tools are recognised by theirs
+        return {"kind": "mcp", "server": None,
+                "effect": "read" if short in OWN_TOOLS else _mcp_effect(short)}
     if name in DELEGATE_TOOLS:
         return {"kind": "subagent", "server": None, "effect": "delegate"}
     if name == "skill":
@@ -353,6 +370,21 @@ def call_key(app_call_id: str | None, chat: str | None, tool: str, tool_input: A
         return "call:" + hashlib.sha256(app_call_id.encode()).hexdigest()[:32]
     body = json.dumps([chat or "", tool, tool_input], sort_keys=True, default=str)
     return "anon:" + hashlib.sha256(body.encode()).hexdigest()[:32]
+
+
+def from_antigravity(payload: dict[str, Any], event: str) -> dict[str, Any]:
+    """Antigravity's payload in the common field names. A step number identifies a call;
+    ``PostToolUse`` names no tool, so it is matched to its start by that number."""
+    call = payload.get("toolCall")
+    call = call if isinstance(call, dict) else {}
+    chat = _str(payload, "conversationId")
+    roots = payload.get("workspacePaths")
+    out = {**payload, "hook_event_name": event, "session_id": chat,
+           "workspace_roots": roots if isinstance(roots, list) else []}
+    if event in ("PreToolUse", "PostToolUse"):
+        out |= {"tool_name": call.get("name"), "tool_input": call.get("args"),
+                "tool_use_id": f"{chat}:{payload.get('stepIdx')}"}
+    return out
 
 
 def from_hook(app: str, payload: dict[str, Any]) -> dict[str, Any] | None:

@@ -39,6 +39,14 @@ def build_parser() -> argparse.ArgumentParser:
                    help="JSON trace log level on stderr (e.g. INFO for every event)")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("db-init", help="create the PostgreSQL schema")
+    cn = sub.add_parser("connect", help="set up everything: the database, the memory and "
+                                        "every AI app on this computer (run it again any time)")
+    cn.add_argument("database", nargs="?", help="only to share one memory between computers: "
+                                                "the URL of a PostgreSQL you host")
+    sub.add_parser("disconnect", help="remove Continuum from every app; your history stays")
+    ho = sub.add_parser("handoff", help="copy the memory of this project, to paste into a "
+                                        "chat that cannot run local tools (ChatGPT, ...)")
+    ho.add_argument("repo", nargs="?", default=".")
     sub.add_parser("doctor", help="check database, schema, tasks and model profiles")
     sub.add_parser("tasks", help="list pre-registered tasks")
     sub.add_parser("runs", help="list run ids")
@@ -295,6 +303,15 @@ def _main(argv: list[str] | None = None) -> int:
             _print({"error": str(exc), "code": f"{args.coding_cmd}_failed"})
             return 2
         return 0
+    if args.cmd in ("connect", "disconnect"):
+        from continuum.interfaces import setup_cli
+
+        try:
+            return setup_cli.connect(args.database) if args.cmd == "connect" \
+                else setup_cli.disconnect()
+        except (ContinuumError, OSError, ValueError) as exc:
+            print(f"Not finished: {exc}", file=sys.stderr)
+            return 2
     if args.cmd == "models":                       # files only, no database
         from continuum.coding import embed
 
@@ -323,6 +340,10 @@ def _main(argv: list[str] | None = None) -> int:
                 report = sdk.doctor()
                 _print(report)
                 return 0 if report["ok"] else 1
+            case "handoff":
+                from continuum.interfaces import setup_cli
+
+                return setup_cli.handoff(sdk, args.repo)
             case "tasks":
                 _print(sdk.tasks())
             case "runs":
