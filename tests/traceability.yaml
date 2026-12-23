@@ -281,3 +281,11 @@ R19_working_memory:
   - tests/integration/test_working_memory.py::test_model_text_cannot_forge_the_brief_or_leak_a_secret
   - tests/integration/test_working_memory.py::test_a_failing_model_writes_nothing
   - tests/integration/test_upgrade.py::test_a_database_with_tool_calls_upgrades_again
+R21_app:
+  - tests/integration/test_app.py::test_an_outside_action_runs_once_after_a_yes
+  - tests/integration/test_app.py::test_a_crash_during_an_outside_action_never_repeats_it
+  - tests/integration/test_app.py::test_a_timed_out_action_is_unknown_not_failed
+  - tests/integration/test_app.py::test_a_check_that_never_passes_is_never_called_done
+  - tests/integration/test_app.py::test_a_usage_limit_moves_the_work_to_the_next_app
+  - tests/integration/test_app.py::test_every_occurrence_runs_once_and_missed_ones_become_one
+  - tests/integration/test_app.py::test_only_the_person_reaches_the_app

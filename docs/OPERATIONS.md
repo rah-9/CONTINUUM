@@ -95,6 +95,7 @@ All durable state lives in PostgreSQL. The schema is executable in `src/continuu
   - `model_sessions`
   - `usage_totals`
 - **`run_leases`**: controller ownership, deliberately not event-sourced. The epoch increases on every takeover.
+- **`app_jobs`, `app_events`, `app_actions`, `app_workflows`, `app_machines`**: the app ([APP.md](APP.md)). Its files are in `$CONTINUUM_HOME/app`: `app.log`, the key, and `work/`.
 - **`schema_meta`**: schema version.
 - **CHECK constraints** enforce the core invariants inside the database itself, even if application code regresses:
   - valid statuses

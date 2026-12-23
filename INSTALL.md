@@ -33,6 +33,14 @@ Its exit code is 0 when everything is connected.
 
 ## Use it
 
+```bash
+continuum app
+```
+
+opens the app: talk, give tasks, plan work for fixed times, search everything. It uses the AI apps
+you are signed in to and moves to another one when one reaches its limit. It asks before anything
+leaves your project. You can also keep using your AI apps directly:
+
 Restart the apps that were open. Then work as usual. Open another app or model in the same
 project and it already knows what you asked, what was done and what is left.
 

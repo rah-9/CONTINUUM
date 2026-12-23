@@ -64,6 +64,10 @@ def connect(choice: str | None) -> int:
 
 
 def disconnect() -> int:
+    from continuum.app import launch
+
+    launch.stop()
+    launch.start_at_login(False)
     results = wiring.run(None)
     failed = [r for r in results if not r["ok"]]
     for r in failed:

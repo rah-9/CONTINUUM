@@ -13,6 +13,13 @@ an older installation stops with `schema_too_new`.
 4. **Check** with `continuum doctor`. It must report `"ok": true`.
 5. **Upgrade every machine** that uses the same database. An older Continuum refuses to start on the newer schema instead of writing to it.
 
+## 1.0.0rc6 → 1.0.0rc7
+
+Schema v8 → v9. Automatic on first use: new tables only, nothing is rewritten. After that, an older
+Continuum on the same database reports `schema_too_new`, so update every computer that shares it.
+With one database and several people, run `continuum admin grant ROLE` again for each, so that they
+can use the app.
+
 ## 1.0.0rc5 → 1.0.0rc6
 
 No schema change.

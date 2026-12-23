@@ -193,7 +193,7 @@ CREATE TABLE IF NOT EXISTS schema_meta (
   key   TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
-INSERT INTO schema_meta (key, value) VALUES ('schema_version', '8')
+INSERT INTO schema_meta (key, value) VALUES ('schema_version', '9')
   ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
 
 -- TRUNCATE would bypass the row-level immutability trigger.
@@ -475,6 +475,115 @@ CREATE POLICY coding_media_own ON coding_media
   USING (EXISTS (SELECT 1 FROM coding_sessions s WHERE s.session_id = coding_media.session_id))
   WITH CHECK (EXISTS (SELECT 1 FROM coding_sessions s
                       WHERE s.session_id = coding_media.session_id));
+
+-- ---------------------------------------------------------------------------
+-- Schema v9: the app (D-057). A chat, a task and a workflow run are all one thing, a
+-- *job*: an append-only list of events, and one row that is the fold of those events
+-- (``payload_json->'state'``), written in the same transaction. ``machine`` is the computer
+-- a job runs on: two computers sharing a database never run each other's work.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS app_machines (
+  machine    TEXT NOT NULL,
+  owner_role TEXT NOT NULL DEFAULT current_user,
+  epoch      BIGINT NOT NULL,                 -- fencing: raised by every new app process
+  PRIMARY KEY (owner_role, machine)
+);
+
+CREATE TABLE IF NOT EXISTS app_workflows (
+  workflow_id   TEXT PRIMARY KEY,
+  owner_role    TEXT NOT NULL DEFAULT current_user,
+  machine       TEXT NOT NULL,
+  name          TEXT NOT NULL,
+  project       TEXT,
+  steps_json    JSONB NOT NULL,               -- [{"text", "check"}]
+  schedule_json JSONB,                        -- NULL: started by hand
+  next_due      TIMESTAMPTZ,
+  note          TEXT,
+  created_at    TIMESTAMPTZ NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS app_jobs (
+  job_id      TEXT PRIMARY KEY,
+  owner_role  TEXT NOT NULL DEFAULT current_user,
+  machine     TEXT NOT NULL,
+  kind        TEXT NOT NULL,                  -- chat | task
+  title       TEXT NOT NULL,
+  project     TEXT,                           -- NULL: a chat about no project
+  steps_json  JSONB NOT NULL,
+  workflow_id TEXT,
+  due_at      TIMESTAMPTZ,                    -- the scheduled occurrence this job is
+  status      TEXT NOT NULL,
+  step        INTEGER NOT NULL DEFAULT 0,
+  note        TEXT,
+  wait_until  TIMESTAMPTZ,
+  last_seq    BIGINT NOT NULL DEFAULT 0,
+  created_at  TIMESTAMPTZ NOT NULL,
+  updated_at  TIMESTAMPTZ NOT NULL,
+  UNIQUE (workflow_id, due_at)                -- one occurrence, one job
+);
+
+CREATE TABLE IF NOT EXISTS app_events (
+  job_id       TEXT NOT NULL REFERENCES app_jobs(job_id),
+  seq          BIGINT NOT NULL,
+  type         TEXT NOT NULL,
+  payload_json JSONB NOT NULL,
+  occurred_at  TIMESTAMPTZ NOT NULL,
+  search       tsvector GENERATED ALWAYS AS
+    (jsonb_to_tsvector('english'::regconfig, payload_json - 'state', '["string"]')) STORED,
+  PRIMARY KEY (job_id, seq)
+);
+
+-- An outside action an agent asked for. Only Continuum runs it, once, after a person said yes.
+CREATE TABLE IF NOT EXISTS app_actions (
+  action_id     TEXT PRIMARY KEY,
+  job_id        TEXT NOT NULL REFERENCES app_jobs(job_id),
+  operation_key TEXT NOT NULL,                -- step, command and state of the project
+  command       TEXT NOT NULL,
+  status        TEXT NOT NULL,
+  exit_code     INTEGER,
+  output        TEXT,
+  created_at    TIMESTAMPTZ NOT NULL,
+  updated_at    TIMESTAMPTZ NOT NULL,
+  UNIQUE (job_id, operation_key)
+);
+SELECT continuum_add_constraint('app_jobs', 'app_jobs_status_valid', $c$CHECK (status IN (
+  'queued', 'running', 'waiting', 'needs_you', 'open', 'done', 'cancelled'))$c$);
+SELECT continuum_add_constraint('app_jobs', 'app_jobs_kind_valid',
+  $c$CHECK (kind IN ('chat', 'task'))$c$);
+SELECT continuum_add_constraint('app_actions', 'app_actions_status_valid', $c$CHECK (status IN (
+  'proposed', 'approved', 'rejected', 'in_flight', 'done', 'failed', 'unknown'))$c$);
+CREATE INDEX IF NOT EXISTS idx_app_jobs_status ON app_jobs(machine, status);
+CREATE INDEX IF NOT EXISTS idx_app_actions_job ON app_actions(job_id);
+CREATE INDEX IF NOT EXISTS idx_app_events_search ON app_events USING gin (search);
+DROP TRIGGER IF EXISTS app_events_immutable ON app_events;
+CREATE TRIGGER app_events_immutable BEFORE UPDATE OR DELETE ON app_events
+  FOR EACH ROW EXECUTE FUNCTION continuum_coding_events_guard();
+DROP TRIGGER IF EXISTS app_events_no_truncate ON app_events;
+CREATE TRIGGER app_events_no_truncate BEFORE TRUNCATE ON app_events
+  FOR EACH STATEMENT EXECUTE FUNCTION continuum_events_immutable();
+
+ALTER TABLE app_machines ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app_workflows ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app_jobs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app_actions ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS app_machines_own ON app_machines;
+CREATE POLICY app_machines_own ON app_machines
+  USING (owner_role = current_user) WITH CHECK (owner_role = current_user);
+DROP POLICY IF EXISTS app_workflows_own ON app_workflows;
+CREATE POLICY app_workflows_own ON app_workflows
+  USING (owner_role = current_user) WITH CHECK (owner_role = current_user);
+DROP POLICY IF EXISTS app_jobs_own ON app_jobs;
+CREATE POLICY app_jobs_own ON app_jobs
+  USING (owner_role = current_user) WITH CHECK (owner_role = current_user);
+DROP POLICY IF EXISTS app_events_own ON app_events;
+CREATE POLICY app_events_own ON app_events
+  USING (EXISTS (SELECT 1 FROM app_jobs j WHERE j.job_id = app_events.job_id))
+  WITH CHECK (EXISTS (SELECT 1 FROM app_jobs j WHERE j.job_id = app_events.job_id));
+DROP POLICY IF EXISTS app_actions_own ON app_actions;
+CREATE POLICY app_actions_own ON app_actions
+  USING (EXISTS (SELECT 1 FROM app_jobs j WHERE j.job_id = app_actions.job_id))
+  WITH CHECK (EXISTS (SELECT 1 FROM app_jobs j WHERE j.job_id = app_actions.job_id));
 ```
 
 **Time budget:** `max_active_seconds` counts execution time while the runtime is actively processing a run, not manual approval/reconciliation pauses or process downtime. Record bounded active-time increments via `RunActiveTimeRecorded` events and `usage_totals.active_elapsed_ms`; cap each increment using a monotonic clock while the process is alive. Active time includes recovery on resume (reconciliation, re-verification, authorized retries). Increments are recorded after every model call and every batch of tool dispatches, and when the operation ends, so the cap (which guards against suspend gaps) never truncates real work. Wall-clock time is reported as a separate evaluation metric.
@@ -496,6 +605,8 @@ CREATE POLICY coding_media_own ON coding_media
 `milestone.input_fingerprint = SHA256(canonical_json({input_artifact_hashes, external_input_versions, dependency_evidence_refs, verifier_id, verifier_version, relevant_task_spec_fields}))`.
 
 Verification success must supply an evidence reference pointing to read-only verifier output, not model prose. At resume, recheck source snapshots, artifact hash and dependency fingerprints. Invalidate the changed milestone **and transitive downstream dependents** with events. Already committed effects remain in the ledger; when redo is needed, their operation keys still prevent blind repeats. If desired new payload conflicts with an existing confirmed operation key, stop and require a distinct task/spec version or human-approved remediation workflow, not overwriting history. The runtime records this stop as `RunFailed(failure_code = "drift_requires_remediation")`.
+
+**The app (schema v9, D-057).** `app_jobs` is one row per chat or task and is the fold of `payload_json->'state'` over its `app_events`, written in the same transaction; `app_events` is append-only with the same human-only erasure. `app_actions` holds outside actions, unique by `(job_id, operation_key)`, where the key is the step, the command and a fingerprint of the project's content. `app_workflows` holds repeatable work; `UNIQUE (workflow_id, due_at)` on `app_jobs` makes one scheduled occurrence one job. `app_machines.epoch` fences the one worker of each computer. All five have row-level security.
 
 **Coding sessions (schema v6).** v6 adds the activity events `ToolCallStarted`, `ToolCallFinished`, `ToolCallUnresolved`, `ToolCallResolved`, `FileImpactObserved`, `SubagentReported` and `CompactionObserved` (D-042), the `coding_blobs` table (full redacted outputs, diffs and long inputs; immutable except within an erasure; row-level security through the session), and full-text `search` columns on events and blobs (D-043). **Coding sessions (schema v5).** `ChatCaptured.role` may be `action`: one of the agent's tool calls from the app's transcript, one line, with `failed` (D-041). Erasure (D-039) and per-role isolation with row-level security (D-040) are described in OPERATIONS.md. **Coding sessions (schema v3, extended in v4).** v4 adds `ChatCaptured` events (the user's words and the agent's last report, captured by app hooks; deduplicated through an index on `payload_json->>'key'`), `AgentJoined.repo_root` (set when a session moves to another checkout), and `repo_key` on sessions and checks (the normalized, credential-free remote URL that identifies the same repository at another path). The v3 event-type constraint is replaced on upgrade. **Coding sessions (schema v3).** `coding_sessions`, `coding_events` and `coding_checks` are separate from runs. `coding_events` is append-only (an immutability trigger, and TRUNCATE is blocked) with a gapless per-session `seq` assigned under the session row lock. A coding task is verified only by `CheckRan` evidence whose fingerprint equals the current observed `RepoState.fingerprint` and whose `argv_sha256` equals the digest of the check's current registered definition (docs/02 §10). `continuum` migrates older schemas automatically on start (`ensure_schema`). Migrations are serialized by an advisory lock, and a schema newer than the code is a `schema_too_new` error, never a downgrade.
 

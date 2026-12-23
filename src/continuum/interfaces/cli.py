@@ -44,6 +44,9 @@ def build_parser() -> argparse.ArgumentParser:
     cn.add_argument("database", nargs="?", help="only to share one memory between computers: "
                                                 "the URL of a PostgreSQL you host")
     sub.add_parser("disconnect", help="remove Continuum from every app; your history stays")
+    ap = sub.add_parser("app", help="open the Continuum app: chats, tasks, workflows, schedules")
+    ap.add_argument("what", nargs="?", choices=["open", "stop", "background"], default="open",
+                    help="stop: end it; background: start it without opening the browser")
     ho = sub.add_parser("handoff", help="copy the memory of this project, to paste into a "
                                         "chat that cannot run local tools (ChatGPT, ...)")
     ho.add_argument("repo", nargs="?", default=".")
@@ -301,6 +304,20 @@ def _main(argv: list[str] | None = None) -> int:
             _print(operation(args.repo, dry_run=args.dry_run))
         except (OSError, ValueError) as exc:
             _print({"error": str(exc), "code": f"{args.coding_cmd}_failed"})
+            return 2
+        return 0
+    if args.cmd == "app":
+        from continuum.app import launch
+
+        try:
+            if args.what == "stop":
+                print("Stopped." if launch.stop() else "The app is not running.")
+            elif args.what == "background":
+                launch.start()
+            else:
+                return launch.open_app()
+        except (OSError, ContinuumError) as exc:
+            _print({"error": str(exc), "code": "app_failed"})
             return 2
         return 0
     if args.cmd in ("connect", "disconnect"):

@@ -1,6 +1,6 @@
 # Continuum
 
-Continuum keeps an AI agent's work **outside the chat**, so you can switch models, versions, vendors or chats without losing it and without paying for the work twice. Version **1.0.0rc6**. It does two things:
+Continuum keeps an AI agent's work **outside the chat**, so you can switch models, versions, vendors or chats without losing it and without paying for the work twice. Version **1.0.0rc7**. It does three things:
 
 1. **Coding continuity.** Switch from Opus 4.8 to Opus 5.5, from GPT-5.6 to GPT-6.1, from Claude Code to Codex, or from your laptop to a cloud container, mid-task. The next model gets:
    - **what you asked**, in your own words, from every earlier chat and app, including what you pasted (errors, diffs, tables, logs, understood by type) and your screenshots. Messages you rewound or edited away are not treated as current
@@ -12,6 +12,7 @@ Continuum keeps an AI agent's work **outside the chat**, so you can switch model
 
    It does not need to re-read the codebase. This works even if the previous agent never used Continuum and its chat ended without warning, because your app's hooks (Claude Code, Codex, Gemini CLI, Cursor, OpenCode, VS Code) record the conversation and every tool call. If a push, deploy or other external action lost its result, new external actions are **blocked until a person checks**, so nothing is done twice.
 2. **Runtime continuity.** Long-running agent tasks keep their verified milestones and a ledger of external effects. After a crash, timeout or model switch, valid work is reused, and an uncertain side effect is reconciled **before** any new write. Nothing is sent twice.
+3. **The app** (`continuum app`). One place for everyday work with the AI apps you already have: chats, tasks, multi-step workflows, schedules and search. When one app reaches its usage limit, the next carries on. An agent never pushes, publishes or sends by itself: you allow the exact command, and Continuum runs it once. More: [`docs/APP.md`](docs/APP.md).
 
 Continuum's default memory uses **no LLM**. Memory is your own words (captured by your app's hooks), what the agent did (recorded by the app, file changes observed by Continuum), what the working agent records (decisions, next steps) and facts Continuum observes (git, check results). Plain code assembles them, so there is no extra model cost. The algorithm and its scenario matrix: [`docs/MEMORY-ALGORITHM.md`](docs/MEMORY-ALGORITHM.md).
 
@@ -323,8 +324,8 @@ API keys come only from the environment. They are redacted before anything is st
 
 ## Verified
 
-`make check`: ruff and `mypy --strict` clean, **658 passed** (5 live-provider tests are opt-in) on Linux
-(1.0.0rc6). Windows and macOS run in CI, started by hand; not yet run for this version. The layers:
+`make check`: ruff and `mypy --strict` clean, **687 passed** (5 live-provider tests are opt-in) on Linux
+(1.0.0rc7). Windows and macOS run in CI, started by hand; not yet run for this version. The layers:
 - unit
 - integration
 - contract (OpenAI and Anthropic request rules)

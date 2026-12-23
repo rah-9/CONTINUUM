@@ -18,8 +18,8 @@ REDACTED = "[REDACTED]"
 _SECRET_KEY = re.compile(r"(api[_-]?key|secret|token|password|passwd|authorization|"
                          r"cookie|credential|private[_-]?key)", re.IGNORECASE)
 _SECRET_ENV = re.compile(r"(KEY|SECRET|TOKEN|PASSWORD|CREDENTIAL)", re.IGNORECASE)
-_URL_PASSWORD = re.compile(r"[a-z][a-z0-9+.-]*://[^:/@\s]*:([^@\s]+)@", re.IGNORECASE)
-_URL_CREDENTIAL = re.compile(r"([a-z][a-z0-9+.-]*://[^:/@\s]*:)[^@\s]+@", re.IGNORECASE)
+_URL_PASSWORD = re.compile(r"[a-z][a-z0-9+.-]{0,40}://[^:/@\s]*:([^@\s]+)@", re.IGNORECASE)
+_URL_CREDENTIAL = re.compile(r"([a-z][a-z0-9+.-]{0,40}://[^:/@\s]*:)[^@\s]+@", re.IGNORECASE)
 
 
 # Well-known credential formats, redacted wherever they appear (pasted logs, chat, check

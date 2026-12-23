@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "continuum"
-version = "1.0.0rc6"
+version = "1.0.0rc7"
 description = "Model-agnostic agent continuity runtime: durable verified state and an external-effect ledger."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -25,13 +25,15 @@ dependencies = [
   "model2vec>=0.4",
   "numpy>=1.26",
   "pixeltable-pgserver>=0.7.2,<0.8",
+  "fastapi>=0.115",
+  "uvicorn>=0.30",
 ]
 
 [project.optional-dependencies]
-http = ["fastapi>=0.115", "uvicorn>=0.30"]
 live = ["litellm>=1.50"]
 semantic = ["sentence-transformers>=3"]
-# part of the normal installation since 1.0.0rc6; the names keep older commands working
+# part of the normal installation now; the names keep older commands working
+http = []
 mcp = []
 semantic-lite = []
 dev = [
@@ -41,8 +43,6 @@ dev = [
   "mypy>=1.11",
   "types-PyYAML",
   "httpx>=0.27",
-  "fastapi>=0.115",
-  "uvicorn>=0.30",
 ]
 
 [project.scripts]

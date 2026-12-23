@@ -48,7 +48,8 @@ _INJECTED_TAGS = ("system-reminder", "environment_context", "user_instructions",
                   "local-command-caveat", "ide_selection", "ide_opened_file",
                   "ide_diagnostics", "INSTRUCTIONS", "turn_aborted", "session-start-hook",
                   "task-notification", "bash-input", "bash-stdout", "bash-stderr",
-                  "hook_context", "session_context")          # Gemini CLI: hook output, setup
+                  "hook_context", "session_context",          # Gemini CLI: hook output, setup
+                  "continuum_task")          # the app's instructions around a person's words
 _INJECTED_BLOCK = re.compile(
     r"<(" + "|".join(re.escape(t) for t in _INJECTED_TAGS) + r")(?:\s[^>]*)?>.*?</\1>",
     re.S)

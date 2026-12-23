@@ -11,10 +11,8 @@ POST /runs/{run_id}/actions/{action_id}/resolve  record a human decision
 
 from __future__ import annotations
 
-import ipaddress
 from dataclasses import asdict
 from typing import Any, Literal
-from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -31,9 +29,8 @@ from continuum.core.errors import (
     UnsupportedCapabilityError,
 )
 from continuum.core.runtime import RunResult
+from continuum.interfaces.loopback import LOOPBACK_HOSTS, protect
 from continuum.interfaces.sdk import Continuum
-
-LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 
 
 class StartRequest(BaseModel):
@@ -58,41 +55,10 @@ def _result(r: RunResult) -> dict[str, Any]:
     return data
 
 
-def _hostname(host_header: str | None) -> str | None:
-    """Host header -> hostname without port ('[::1]:8765' -> '::1')."""
-    if not host_header:
-        return None
-    return urlsplit(f"//{host_header}").hostname
-
-
-def _is_loopback(host: str | None) -> bool:
-    if host is None:
-        return False
-    if host in LOOPBACK_HOSTS:
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
-
-
 def create_app(sdk: Continuum) -> FastAPI:
     app = FastAPI(title="Continuum (local)", version=__version__)
 
-    @app.middleware("http")
-    async def loopback_only(request: Request, call_next: Any) -> Any:
-        client = request.client.host if request.client else None
-        if not _is_loopback(client):
-            return JSONResponse({"detail": "loopback access only"}, status_code=403)
-        # DNS rebinding: a web page whose domain resolves to 127.0.0.1 reaches us from a
-        # loopback client, so the Host (and any browser Origin) must name loopback too.
-        if not _is_loopback(_hostname(request.headers.get("host"))):
-            return JSONResponse({"detail": "invalid Host header"}, status_code=403)
-        origin = request.headers.get("origin")
-        if origin is not None and not _is_loopback(urlsplit(origin).hostname):
-            return JSONResponse({"detail": "cross-origin requests are refused"},
-                                status_code=403)
-        return await call_next(request)
+    protect(app)
 
     @app.exception_handler(ContinuumError)
     async def errors(request: Request, exc: ContinuumError) -> JSONResponse:

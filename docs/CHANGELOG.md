@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.0rc7 — unreleased
+
+The Continuum app (D-057, [APP.md](APP.md), R21; schema v9).
+
+### Added
+- **`continuum app`**: chats, tasks, multi-step workflows, schedules and search across every AI app, in the browser, on this computer only.
+- **Work moves on by itself** when an AI app reaches its usage limit, is signed out or fails, and waits when all of them are at their limit.
+- **Outside actions are asked for, allowed once and run once by Continuum.** A lost result is never repeated, and blocks outside actions of all connected AI apps in that project until a person answers.
+- **Done means checked:** a step with a check is finished only when Continuum saw it succeed.
+
+### Fixed
+- Removing secrets took minutes on one very long unbroken string, such as a pasted base64 image, which also slowed the hooks.
+
+### Changed
+- `fastapi` and `uvicorn` are part of the normal installation; the extra `http` is empty and still accepted.
+- `continuum disconnect` also stops the app.
+
 ## 1.0.0rc6 — unreleased
 
 One command, nothing to choose (D-056).

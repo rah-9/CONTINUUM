@@ -2,7 +2,7 @@
 
 This document explains the repository file by file and follows the work from "nothing is
 installed" to "the run is completed" (or "the next model has continued the work"). It describes
-version **1.0.0rc6** (`pyproject.toml`), database schema version **8**.
+version **1.0.0rc7** (`pyproject.toml`), database schema version **9**.
 
 It is a **descriptive map**, not a specification. The rules are in [AGENTS.md](AGENTS.md) and
 [docs/](docs/00-README.md); the normative architecture is
@@ -38,13 +38,14 @@ another model:
 - **progress**: finished work is redone or thrown away;
 - **certainty about side effects**: did the upload, email or `git push` really happen?
 
-Continuum keeps both outside the model, in PostgreSQL. The repository contains two products that
+Continuum keeps both outside the model, in PostgreSQL. The repository contains three products that
 share one database layer, plus the tools that test them:
 
 | Part | Who drives the work | What Continuum does | Main code |
 |---|---|---|---|
 | **A. Task runtime** | Continuum. It calls the model and runs the tools | Runs pre-registered tasks made of verifiable milestones; ledgers every tool call; recovers after crashes; switches models | `src/continuum/core`, `tools`, `verify`, `models` |
 | **B. Coding continuity** | A coding app (Claude Code, Codex, Gemini CLI, Cursor …) | Records the chat and every tool call through app hooks; gives the next model or chat a "brief" | `src/continuum/coding` |
+| **C. The app** | A person, in the browser | Runs chats, tasks, workflows and schedules on the installed AI apps; moves work between them; runs allowed outside actions once | `src/continuum/app` |
 | **Continuum Lab** | Tests | Injects faults and compares the runtime with a plain baseline | `eval/continuum_lab` |
 | **Handoff trials** | Real models, run by hand | Measure whether a real model switch keeps the work | `eval/handoff_trials`, `eval/compression_test` |
 | **agent-continuity skill** | A coding agent | A separate, dependency-free cousin of part B. It does **not** import `continuum` | `standalone-skills/` |
@@ -142,6 +143,7 @@ fresh checkout. That is intended: only live task runs need real models.
 
 | I want to… | Command |
 |---|---|
+| open the app | `continuum app` (end it with `continuum app stop`) |
 | connect every app on this computer | `continuum connect` (undo with `continuum disconnect`) |
 | put the wiring into a repository, for a team or a container | `continuum coding setup .` (preview with `--dry-run`, undo with `continuum coding teardown .`) |
 | continue in a chat without local tools (ChatGPT) | `continuum handoff`, then paste |
@@ -511,6 +513,38 @@ several people one database with separate memories, using PostgreSQL roles and r
 
 ---
 
+### 6.9 Workflow C: the app (`continuum app`)
+
+1. `app/launch.py` starts one background process (`Lock("app")`), which serves `app/ui` on
+   `127.0.0.1` and runs `app/worker.py` in a thread. The browser gets the key once, as a cookie.
+2. A chat, a task or a due workflow becomes a job (`app/jobs.py`): `queued`.
+3. `Worker.work` picks an AI app (`app/engines.py`) and starts it under `app/child.py`, which ends it
+   when the app ends. `Reading` understands its output line by line.
+4. `ok` appends `Answered`. `limit`, `sign_in` or `error` pauses that AI app and tries the next.
+5. Outside commands the agent asked for become `app_actions` in `proposed`; the job is `needs_you`.
+   After a yes the worker commits `in_flight`, runs the command, and records `done`, `failed` or
+   `unknown`, also in the project's coding journal, so that hooks in every other app see it.
+6. The step's check runs. Then the next step, or `done`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued
+    queued --> running
+    running --> needs_you: a question
+    needs_you --> queued: answered
+    running --> waiting: every AI app at its limit
+    waiting --> running: later, by itself
+    running --> done
+    running --> open: a chat was answered
+    open --> queued: the person writes
+    running --> queued: the app was killed
+    running --> cancelled
+```
+
+The rules and limits are in [docs/APP.md](docs/APP.md).
+
+---
+
 ## 7. State machines
 
 ```mermaid
@@ -581,6 +615,7 @@ the migration. A test keeps the copy in `docs/03-STATE-SCHEMA.md` identical.
 | `coding_blobs` | Full outputs, diffs, long messages, working memories |
 | `coding_media` | Images and documents, up to 10 MB each |
 | `coding_erasures` | Tombstones of erased sessions |
+| `app_jobs`, `app_events`, `app_actions`, `app_workflows`, `app_machines` | The app: jobs and their append-only events, outside actions, saved work and schedules, one worker per computer |
 
 **How a runtime write works** (`Store.run_tx` + `RunTx.append`): lock the run row → check the lease (owner,
 epoch, not expired) → validate the payload → `projections.project()` returns the row changes → insert the
@@ -621,6 +656,11 @@ On disk, under `CONTINUUM_HOME`: run workspaces and blobs, `spool/`, `snapshots/
 | Activity | `ToolCallStarted`, `ToolCallFinished`, `ToolCallUnresolved`, `ToolCallResolved`, `FileImpactObserved`, `SubagentReported`, `CompactionObserved` |
 | Memory | `WorkingMemoryUpdated` |
 
+**App** (`app/jobs.py`, `app/worker.py`): `Created`, `Said`, `Retried`, `Cancelled`, `Started`, `Asked`,
+`Answered`, `AgentStopped`, `Waiting`, `NeedsYou`, `Interrupted`, `Checked`, `StepDone`, `Finished`, `Note`,
+`Resumed`, `ActionProposed`, `ActionAnswered`, `ActionStarted`, `ActionFinished`, `ActionsReported`. Each
+carries `state`: what it changes in the job's row.
+
 ---
 
 ## 10. Interfaces: CLI, SDK, HTTP, MCP, hooks
@@ -631,6 +671,7 @@ All of them call the same `Continuum` class in `interfaces/sdk.py`.
 
 | Group | Commands |
 |---|---|
+| App | `app`, `app stop`, `app background` |
 | Setup | `connect`, `disconnect`, `handoff`, `doctor`, `db-init`, `models pull`, `models list` |
 | Runs | `tasks`, `runs`, `run`, `resume`, `status`, `inspect`, `trace`, `resolve`, `cancel` |
 | Servers | `serve`, `mcp`, `hook APP` |
@@ -757,8 +798,23 @@ Every file tracked by git when this was written is listed here.
 | `src/continuum/interfaces/setup_cli.py` | `connect`, `disconnect` and `handoff`, in plain sentences |
 | `src/continuum/interfaces/settings.py` | Environment variables → `Settings` |
 | `src/continuum/interfaces/registry.py` | Loads `config/tasks/*.yaml` and `models.yaml`; a broken task file is reported, not fatal |
+| `src/continuum/interfaces/loopback.py` | Refuses requests that do not come from this computer; used by both servers |
 | `src/continuum/interfaces/http_api.py` | Loopback FastAPI app |
 | `src/continuum/interfaces/mcp_facade.py` | The 22 MCP tools and the instructions given to agents |
+
+**`src/continuum/app`: the app**
+
+| File | Understanding |
+|---|---|
+| `src/continuum/app/__init__.py` | Package marker |
+| `src/continuum/app/jobs.py` | All durable state: events with their projection, fencing, outside actions, workflows, search |
+| `src/continuum/app/worker.py` | Runs jobs: choosing and changing the AI app, prompts, checks, outside actions, recovery |
+| `src/continuum/app/engines.py` | How to start Claude Code, Codex, OpenCode and Gemini CLI with limits, and read what they print |
+| `src/continuum/app/child.py` | The small parent process that ends an agent with the app |
+| `src/continuum/app/schedule.py` | Fixed times in the computer's own time zone |
+| `src/continuum/app/server.py` | What the screens call; needs the person's key |
+| `src/continuum/app/launch.py` | Starting, finding and stopping the one background process; start at login while something is scheduled |
+| `src/continuum/app/ui/index.html`, `src/continuum/app/ui/app.js`, `src/continuum/app/ui/app.css` | The screens, without a build step; agents' text is only ever added as text |
 
 ### 12.5 `src/continuum/coding`
 
@@ -881,6 +937,7 @@ All 17 use `continuum_lab.registry:lab_task` with fake models, so they run local
 | `docs/07-EVAL-PLAN.md` | Hypotheses, faults, metrics |
 | `docs/MEMORY-ALGORITHM.md`, `docs/MEMORY-QUALITY.md` | How part B remembers, and how well |
 | `docs/CODING-HANDOFF.md`, `docs/MODEL-SWITCHING.md`, `docs/OPERATIONS.md`, `docs/UPGRADING.md` | User guides |
+| `docs/APP.md` | The app: how work runs, guarantees, limits |
 | `docs/HANDOFF-TRIALS.md`, `docs/VERIFICATION.md`, `docs/lab-reports/2026-10-13-safety-fake-adapter.md` | Results |
 | `docs/DECISIONS.md`, `docs/CHANGELOG.md`, `docs/PROJECT-JOURNAL.md`, `docs/REVIEW-CHANGES.md` | Reasons (D-numbers) and history |
 | `docs/decision.md` | Append-only log for agents working on this repository; not the same file as `docs/DECISIONS.md` |
@@ -898,6 +955,7 @@ All 17 use `continuum_lab.registry:lab_task` with fake models, so they run local
 | `tests/unit/test_canonical.py`, `tests/unit/test_evidence.py`, `tests/unit/test_ledger.py`, `tests/unit/test_state.py`, `tests/unit/test_manifest.py` | Encoding, containment, transitions, spec and manifest rules |
 | `tests/unit/test_packet.py`, `tests/unit/test_models.py` | Packet determinism and reduction; adapter normalisation, cost |
 | `tests/unit/test_memory.py`, `tests/unit/test_segments.py`, `tests/unit/test_digest.py`, `tests/unit/test_embed.py` | Memory selection, paste recognition, digest and topics |
+| `tests/unit/test_redaction_speed.py` | Removing secrets stays fast on very long strings |
 | `tests/unit/test_transcript.py`, `tests/unit/test_redaction.py`, `tests/unit/test_repo_observer.py`, `tests/unit/test_push_reconcile.py` | Transcripts, secrets, fingerprints, push proof |
 | `tests/unit/test_connect.py` | Connecting and disconnecting every app, broken files, duplicates, the OpenCode plugin |
 | `tests/unit/test_install.py`, `tests/unit/test_integrations.py` | Setup and teardown; shipped configurations; `INSTALL.md` commands exist |
@@ -917,6 +975,8 @@ All 17 use `continuum_lab.registry:lab_task` with fake models, so they run local
 | `tests/integration/test_scenarios.py`, `tests/integration/test_capture_review.py`, `tests/integration/test_lossless_memory.py` | App switches, outages, abrupt ends; capture defects; nothing cut away |
 | `tests/integration/test_working_memory.py` | Model memory with fake and local servers; no model call without opting in |
 | `tests/integration/test_isolation.py`, `tests/integration/test_privacy.py`, `tests/integration/test_upgrade.py` | People separated; erasure; old databases upgrade |
+| **Integration: app** | |
+| `tests/integration/test_app.py` | Limits, crashes, lost results, schedules, cancelling, access; with stand-in agents as real processes |
 | **Other layers** | |
 | `tests/contract/provider_rules.py`, `tests/contract/test_adapter_contract.py`, `tests/contract/test_model_switching.py` | Requests obey OpenAI and Anthropic rules, also across vendor switches |
 | `tests/contract/test_live_providers.py` | Real providers; skipped unless `CONTINUUM_LIVE=1` |
@@ -931,7 +991,7 @@ All 17 use `continuum_lab.registry:lab_task` with fake models, so they run local
 | AGENTS.md invariant | Enforced in |
 |---|---|
 | 1. Runtime-owned state | `verification.py`; no MCP tool for human decisions |
-| 2. One dispatch path | `gateway.py`; verifiers and the reconciler are limited to read tools |
+| 2. One dispatch path | `app/worker.py` for the app; `gateway.py`; verifiers and the reconciler are limited to read tools |
 | 3. Atomic persistence | `Store.run_tx`, `RunTx.append`, triggers in `schema.sql` |
 | 4. One intent, one action | `ledger.operation_key`; `UNIQUE(run_id, operation_key)`; argument digest |
 | 5. No blind retries | `reconciliation.py`; same-key deadline in `gateway.py`; `coding/reconcile.py` |
@@ -955,7 +1015,7 @@ All 17 use `continuum_lab.registry:lab_task` with fake models, so they run local
 | Standalone skill | `pytest standalone-skills/agent-continuity/tests` |
 
 **Result when this document was written** (Python 3.12, PostgreSQL 16, Linux): `ruff` and `mypy` clean;
-658 tests passed, including the standalone skill's, and 5 were skipped (the live-provider tests).
+687 tests passed, including the standalone skill's, and 5 were skipped (the live-provider tests).
 
 CI does not run on pushes. Start it under **Actions → CI → Run workflow**. A release is made by pushing a
 tag that matches the version in `pyproject.toml`.
@@ -984,6 +1044,8 @@ Earlier findings (old version numbers, a wrong tool count, a tracked `.coverage`
 | Support for another coding app | `activity.py`, `hooks.py`, `install.py` | `integrations/`, `tests/unit/test_activity.py` |
 | What the brief shows | `brief.py`, `memory.py`, `worklog.py`, `digest.py` | `docs/MEMORY-ALGORITHM.md`, brief quality tests |
 | The agent rules | `integrations/AGENT_RULES.md` **and** `src/continuum/coding/agent_rules.md` | they must stay identical |
+| The app | `src/continuum/app/worker.py`, `src/continuum/app/jobs.py` | `docs/APP.md`, `tests/integration/test_app.py` |
+| Another AI app that can do work | `src/continuum/app/engines.py` | `docs/APP.md` |
 | The version | `pyproject.toml`, `src/continuum/__init__.py`, `plugin.json` | `docs/CHANGELOG.md` |
 
 Read [AGENTS.md](AGENTS.md) first: ledger, state and recovery changes need a failing test before the fix.

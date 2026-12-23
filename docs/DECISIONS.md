@@ -737,6 +737,51 @@ wheel by an ordinary user. Work in OpenCode reached Claude Code, then Codex, the
 verified: Windows, macOS, and the Cursor, VS Code, Antigravity, Windsurf and Claude Desktop
 programs.
 
+## D-057 — The app: one place for everyday work, built on settled outside actions
+
+**Context.** The owner wants more than memory: an app for everyday work (chats, coding, agents,
+workflows, automations, schedules, search) that keeps the project's core principle. AGENTS.md
+excluded a dashboard and the PRD excluded running commands; both are amended here at the owner's
+request.
+
+**Research (2026-12-23).** Read: the relevant sections of these papers, not every appendix.
+
+| Finding | Source | What follows |
+|---|---|---|
+| When a read-back cannot show what happened (request still in flight, or delivered twice), frontier models duplicated the action in 56% and 74% of episodes. The program around the model barely mattered; a guard that attaches keys carried over unchanged. Agents reported success in 90% of the episodes in which they had duplicated an effect | [Where Does Exactly-Once Live?](https://arxiv.org/abs/2609.29095) (25,930 episodes, simulated services) | A better model does not solve this. One dispatcher outside the model; never trust "success" |
+| 24.6% (weighted) of recoveries after partly failed code harmed the outside state; two thirds were duplicates. Identifiers chosen by the model did not help: it makes a new one for the same operation | [Agent Recovery Gone Wrong](https://arxiv.org/abs/2611.31554) (200 episodes) | Identity from content, not from the model; a person decides; duplicates are not the only harm |
+| Unknown outcomes stay explicit, and handing over to a person is a valid result | [Evidence-Guided Recovery](https://arxiv.org/abs/2610.41453) | *Unknown* is a state, not an error |
+| Hold outside effects back and release them after validation | [Cordon](https://arxiv.org/abs/2606.17573), [Atomix](https://arxiv.org/abs/2602.14849) (abstracts) | Agents ask; the action happens later, elsewhere |
+| Model-written notes changed accuracy by +9.9 or -13.3 points when the reading model changed; structured facts by almost nothing. Repair needs the raw history | [Does Your Agent's Memory Survive a Model Upgrade?](https://arxiv.org/abs/2609.05339) (synthetic, small models) | Keep the journal, not only summaries |
+| Repeating an agent's last finding to it made no measurable difference; one run in five changed by chance | [One Run Is Not Enough](https://arxiv.org/abs/2611.19359) (one small model) | We do not claim that memory raises solve rates |
+| Open problems: consolidation, checked reflection, forgetting, several agents sharing a memory | [Survey](https://arxiv.org/abs/2603.07670) | Later work |
+
+**Market** (one search, mostly comparison sites): Mem0, Supermemory, Zep and Letta share memory
+between apps. Clayrune, Rovai, Agent Canvas and Codeg run several coding agents with schedules. So
+memory, a board and schedules are not new. In these searches we found no product that settles
+lost outside actions across different vendors' agents. That is the part to build on. We did not
+test these products.
+
+**Decision.**
+- Chats, tasks and workflow runs are one durable thing, a job, with one worker and one set of rules
+  ([APP.md](APP.md)). Building them separately would have meant three recovery paths.
+- **The person's own AI apps do the work.** No key, no second bill, and moving on when one reaches
+  its limit is what a single vendor has no reason to offer.
+- **Agents never act outside.** The approved command is run by Continuum, so its start is on record
+  before it happens, whichever agent asked.
+- No agent-chosen "done": a check, or a claim shown as one.
+- Plain HTML and JavaScript without a build step or packages; `fastapi` and `uvicorn` become normal
+  dependencies (`uvicorn` already came with `mcp`).
+- Not built: a hosted version, phone access, a marketplace, agents that spawn agents, a visual flow
+  editor. The first two need the owner's decision about hosting; the others add ways to do the
+  same thing.
+
+**Verified** on Linux with the real programs and a local stand-in for the AI services: Claude Code
+2.1.357, Codex 0.180.0, OpenCode 1.19.6 and Gemini CLI 0.74.1 each did a task and a chat. `npm
+publish` was held back in Claude Code and OpenCode. A job moved from an exhausted Claude Code to
+Codex. After `kill -9` no agent survived, and the job finished on the next start. Not verified:
+Windows, macOS, real models, start at login.
+
 ---
 
 _Continuum is proprietary and confidential. © 2026 the Continuum copyright holder. All rights reserved. See [LICENSE](../LICENSE)._

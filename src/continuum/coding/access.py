@@ -30,9 +30,13 @@ _GRANTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("SELECT, INSERT, DELETE", ("coding_events",)),   # the trigger still forbids UPDATE
     ("SELECT, INSERT", ("coding_erasures",)),
     ("SELECT, INSERT, DELETE", ("coding_blobs", "coding_media")),  # immutable: no UPDATE
+    ("SELECT, INSERT, UPDATE, DELETE", ("app_machines", "app_workflows", "app_jobs",
+                                        "app_actions")),
+    ("SELECT, INSERT, DELETE", ("app_events",)),
 )
 _TABLES = ("schema_meta", "coding_sessions", "coding_checks", "coding_events",
-           "coding_erasures", "coding_blobs", "coding_media")
+           "coding_erasures", "coding_blobs", "coding_media", "app_machines",
+           "app_workflows", "app_jobs", "app_actions", "app_events")
 
 
 class NotOperatorError(ContinuumError):

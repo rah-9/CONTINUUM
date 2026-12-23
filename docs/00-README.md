@@ -17,7 +17,8 @@ This is a **single project**. Continuum Lab is its in-repository fault-injection
 6. [06-DEV-WORKFLOW.md](06-DEV-WORKFLOW.md): implementation sequence, repo structure, gates
 7. [07-EVAL-PLAN.md](07-EVAL-PLAN.md): controlled tests, mocks, measurements
 8. [../AGENTS.md](../AGENTS.md): binding coding-agent instructions
-9. [MEMORY-ALGORITHM.md](MEMORY-ALGORITHM.md): the coding-continuity algorithm, its bounds and scenario matrix
+9. [APP.md](APP.md): the Continuum app: how work runs, what it guarantees, what it does not
+10. [MEMORY-ALGORITHM.md](MEMORY-ALGORITHM.md): the coding-continuity algorithm, its bounds and scenario matrix
 
 ## Normative precedence
 
@@ -43,7 +44,7 @@ For any conflict: **04 governs effects/retries; 03 governs persisted state; 02 g
 
 - For tasks and tools meeting the declared contracts, Continuum **attempts to retain verified progress and avoid unsafe duplicate dispatches**. It does **not** guarantee exactly-once effects across arbitrary external services.
 - PostgreSQL (14+) is the **only** durable backend in v1, for a local single-host runtime (one database, controllers on one machine). Multiple workers claiming one run are blocked by lease/epoch rules, but external side effects still require reconciliation.
-- v1 has a Python SDK, CLI, minimal localhost HTTP surface and a **local stdio MCP server** for task delegation and read-only inspection (`list_tasks`, `run_task`, `resume_run`, `cancel_run`, `get_status`, `inspect_run`, `pending_decisions`, `list_runs`), so any MCP-capable coding agent can use Continuum as a plugin. The same server offers **coding-session continuity** (`coding_*` tools including the read-only `coding_recall`, docs/02 §10). App hooks (`continuum hook <app>`) capture the conversation without any model so coding work survives a switch of model, version, vendor or chat. Human decisions and check registration are never exposed through MCP. Distributed/multi-host deployment, arbitrary MCP tool ingestion, code execution, dashboards and production hosting are **post-MVP**.
+- v1 has the local app (docs/APP.md), a Python SDK, CLI, minimal localhost HTTP surface and a **local stdio MCP server** for task delegation and read-only inspection (`list_tasks`, `run_task`, `resume_run`, `cancel_run`, `get_status`, `inspect_run`, `pending_decisions`, `list_runs`), so any MCP-capable coding agent can use Continuum as a plugin. The same server offers **coding-session continuity** (`coding_*` tools including the read-only `coding_recall`, docs/02 §10). App hooks (`continuum hook <app>`) capture the conversation without any model so coding work survives a switch of model, version, vendor or chat. Human decisions and check registration are never exposed through MCP. Distributed/multi-host deployment, arbitrary MCP tool ingestion, code execution, a hosted interface and production hosting are **post-MVP**.
 
 ## Repo layout note
 

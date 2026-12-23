@@ -32,6 +32,7 @@ command still exits 0. ``CONTINUUM_HOOKS=off`` disables it. No model is called.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
@@ -319,6 +320,22 @@ def deny_reason(blocked: list[dict[str, Any]]) -> str:
                               session=session, call=call)
 
 
+JOB_DENY_REASON = (
+    "Continuum: this was not run. In work started by the Continuum app, an action outside the "
+    "project needs the person's permission, and Continuum itself then runs it, once. {next} Do "
+    "not try another way. Finish what you can do inside the project, then end your answer.")
+
+
+def _ask_through_app(report: str, env: dict[str, Any]) -> str:
+    """Refuse an outside action of a job and note it for the app (continuum/app/worker.py)."""
+    command = activity.command_of(env.get("input")) if env.get("kind") == "shell" else None
+    with contextlib.suppress(OSError), open(report, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"command": command, "tool": env.get("tool")}) + "\n")
+    return JOB_DENY_REASON.format(next="The person is being asked about this exact command."
+                                  if command else "This tool is not available here: say in your "
+                                  "answer what you wanted to do with it.")
+
+
 def fast(app: str, payload: dict[str, Any]) -> tuple[str, dict[str, Any] | None]:
     """The hook's hot path, without the database: (what to print, entry to spool)."""
     event = _event(payload)
@@ -332,9 +349,10 @@ def fast(app: str, payload: dict[str, Any]) -> tuple[str, dict[str, Any] | None]
     # commands), and at the end of a turn (changes made between tool calls)
     # the deny decision first: it must never wait for (or be lost to) a slow snapshot
     if env is not None and env["phase"] == "start" and env["effect"] == "external":
-        blocked = spool_mod.blocks_for(cwd)
-        if blocked:
-            reason = deny_reason(blocked)
+        report = os.environ.get("CONTINUUM_JOB_REPORT")
+        blocked = [] if report else spool_mod.blocks_for(cwd)
+        if report or blocked:
+            reason = _ask_through_app(report, env) if report else deny_reason(blocked)
             payload["continuum_denied"] = reason
             out = deny_output(app, reason)
     # what a call changed: snapshots around calls that can change files (edits, shell
