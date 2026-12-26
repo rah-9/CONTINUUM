@@ -1,0 +1,42 @@
+{
+  "manifest_version": 3,
+  "name": "Continuum: continue a chat",
+  "version": "1.0.0",
+  "description": "Continue your chat from Claude in ChatGPT, or the other way round: the whole chat, without copy and paste.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAom+Iwtfot60C/Z5ddB5cL9A8Y45DQE/faes3+0w9GqUkCvpY1myokreY0ajCPT5FPYawCpVqD1vkR2ttygEAVqNmnygBqq9VO6GjVU41wud2W7Th64Yxr3PO3aF3ZxrBvg1z9QwWAmZUGxoqebK2iCEy6oixzLiOMzbqjaXSI5toXo0v/kGRp0NTBnrYFHu2qr1JMr7dsGCjBQl+N+vdpGHwIn5d+73Nv3NETwWg2iM/0mQriPZcgtON2ekBFDNq8s1BMVhjmW61odIGoMNMZKvHG8OdIXLTSnK9fkeLFXmBtxnTZLdrZ8GiRM+MkjQ9EwG2tf3kpeTTev8HhYoh+QIDAQAB",
+  "minimum_chrome_version": "111",
+  "permissions": [
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Continue a chat here"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://claude.ai/*",
+        "https://gemini.google.com/*"
+      ],
+      "js": [
+        "tap.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://claude.ai/*",
+        "https://gemini.google.com/*"
+      ],
+      "js": [
+        "page.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

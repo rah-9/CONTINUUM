@@ -22,6 +22,11 @@ def _utf8_output() -> None:
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     _utf8_output()
+    if args[:1] and args[0].startswith("chrome-extension://"):
+        # a browser starts us for its extension (chats/browser_host.py)
+        from continuum.chats.browser_host import main as browser_main
+
+        return browser_main()
     if args[:1] == ["hook"]:
         from continuum.coding.hooks import main as hook_main
 

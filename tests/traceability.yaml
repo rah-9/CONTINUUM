@@ -296,3 +296,17 @@ R22_memory_comes_by_itself:
   - tests/integration/test_recall.py::test_a_reminder_never_repeats_what_the_user_took_back
   - tests/integration/test_recall.py::test_each_app_gets_the_reminder_in_its_own_format
   - tests/integration/test_recall.py::test_a_message_never_waits_for_or_fails_on_a_missing_database
+R23_continue_a_chat:
+  - tests/integration/test_browser_extension.py::test_a_chat_moves_both_ways_between_the_web_pages
+  - tests/integration/test_browser_extension.py::test_a_chat_only_the_hooks_saw
+  - tests/integration/test_mcp_stdio.py::test_a_chat_from_another_app_continues_over_mcp
+  - tests/unit/test_chats.py::test_a_claude_chat_is_complete
+  - tests/unit/test_chats.py::test_a_chatgpt_chat_is_complete
+  - tests/unit/test_chats.py::test_a_claude_code_chat_with_a_sub_agent
+  - tests/unit/test_chats.py::test_a_codex_chat_with_a_sub_agent_and_a_rollback
+  - tests/unit/test_chats.py::test_a_gemini_and_an_opencode_chat
+  - tests/unit/test_chats.py::test_new_messages_on_the_page_are_added_once_and_in_place
+  - tests/unit/test_chats.py::test_a_long_chat_keeps_every_word_and_says_what_was_shortened
+  - tests/unit/test_chats.py::test_kept_chats_are_private_searchable_and_without_secrets
+  - tests/unit/test_chats.py::test_only_chats_can_be_loaded
+  - tests/unit/test_chats.py::test_connect_lets_only_our_extension_start_continuum

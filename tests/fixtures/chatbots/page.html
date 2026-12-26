@@ -1,0 +1,54 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: LicenseRef-Continuum-Proprietary
+     Copyright (c) 2026 the Continuum copyright holder. All rights reserved.
+     A stand-in for claude.ai and chatgpt.com: it loads a chat the way they do, shows it with
+     their markup, and has a message box that takes pasted text and attached files. -->
+<html><head><meta charset="utf-8"><title>Claude</title>
+<style>body{font:15px sans-serif;margin:0;min-height:100vh;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+form{width:640px;border:1px solid #bbb;border-radius:20px;padding:12px;margin:0 0 90px}#log{width:640px}
+.box,.box>div{min-height:40px;max-height:200px;overflow:auto;outline:none;white-space:pre-wrap}</style></head>
+<body><div id="log"></div><form><div id="files"></div><div id="box" class="box"></div><input type="file" multiple hidden></form>
+<script src="/editor.js"></script>
+<script>
+const claude = location.hostname === "claude.ai";
+const chat = (location.pathname.match(/\/(?:chat|c)\/([\w-]+)/) || [])[1];
+window.sent = 0; window.pasted = 0;
+function add(role, text) {
+  const e = document.createElement("div");
+  if (!claude) e.dataset.messageAuthorRole = role;
+  else if (role === "user") e.dataset.testid = "user-message"; else e.className = "font-claude-response";
+  e.innerText = text; document.querySelector("#log").append(e); return e;
+}
+window.add = add;
+function attach(files) {
+  if (window.noFiles) return;
+  for (const f of files) { const d = document.createElement("div"); d.textContent = f.name;
+    document.querySelector("#files").append(d); f.text().then((t) => { window.attached = t; }); }
+}
+const box = document.querySelector("#box");
+const attributes = claude ? { "data-testid": "chat-input" } : { id: "prompt-textarea" };
+function paste(e) {
+  if (e.clipboardData.files.length) { e.preventDefault(); window.pasted++; attach(e.clipboardData.files); return true; }
+  return false;
+}
+if (window.makeEditor) window.makeEditor(box, attributes, paste);
+else {
+  const e = document.createElement("div"); e.contentEditable = "true"; box.append(e);
+  for (const [k, v] of Object.entries(attributes)) e.setAttribute(k, v);
+  e.addEventListener("paste", (event) => { if (!paste(event)) { event.preventDefault();
+    document.execCommand("insertText", false, event.clipboardData.getData("text/plain")); } });
+}
+document.querySelector("form").onsubmit = (e) => { e.preventDefault(); window.sent++; };
+document.querySelector("input").onchange = (e) => attach(e.target.files);
+if (chat) (async () => {
+  const url = claude ? `/api/organizations/o-1/chat_conversations/${chat}?tree=True&rendering_mode=messages`
+                     : `/backend-api/conversation/${chat}`;
+  const data = await (await fetch(url)).json();
+  document.title = (data.name || data.title) + " - " + (claude ? "Claude" : "ChatGPT");
+  if (claude) for (const m of data.chat_messages) add(m.sender === "human" ? "user" : "assistant",
+    m.content.filter((c) => c.type === "text").map((c) => c.text).join("\n"));
+  else for (const n of Object.values(data.mapping)) if (n.message && ["user", "assistant"].includes(n.message.author.role)
+    && n.message.recipient === "all" && n.message.content.parts) add(n.message.author.role, n.message.content.parts.join("\n"));
+  window.loaded = true;
+})();
+</script></body></html>

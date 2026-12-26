@@ -823,4 +823,49 @@ pushed the answer out (fixed). Not verified: whether real models then do better 
 
 ---
 
+## D-059 — Continue a complete chat, inside the other AI app
+
+**Context.** The owner corrected the goal: it is personal, without organisations. After a chat in
+Claude, opening ChatGPT should offer to continue it, and choosing that should load all of it there,
+in both directions, for every kind of chat. It is not an app that chats are routed through.
+AGENTS.md and the PRD excluded browser extensions; this decision changes that for one extension.
+
+**Research (2026-12-26).**
+
+| Finding | Source | What follows |
+|---|---|---|
+| ChatGPT lets an MCP server add an entry to its sidebar (`global` entry point) and start a new conversation with content. Its desktop app runs local servers from Codex's settings, which `connect` already writes | [OpenAI MCP Extensions](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md), [MCP in ChatGPT](https://learn.chatgpt.com/docs/extend/mcp) | The option can be inside the ChatGPT app, by an official way |
+| ChatGPT's web page and phone apps cannot use a local server. They need a server on the internet | the same | On the web, a browser extension. Phones: not covered |
+| ChatGPT's own import takes Claude Code, Cowork and Cursor chats of the last 30 days, in the desktop app; not claude.ai chats | [Import from another agent](https://learn.chatgpt.com/docs/import) | claude.ai chats are the gap |
+| Extensions that move chats exist. The one whose documentation we could read carries text only, needs the start of the chat scrolled into view, and starts from the old chat | [ChatPort](https://github.com/bhavikkaul/ChatPort) | The idea is not new. Complete content, choosing inside the new app, and including the coding agents is what we add |
+| Anthropic's terms do not allow access "through automated or non-human means" without an API key or permission. According to a search result, OpenAI's forbid extracting data automatically; we could not open that page | [Consumer Terms](https://www.anthropic.com/legal/consumer-terms) | The extension sends no request; it keeps what the person's own page has loaded |
+
+**Decision.**
+- **One list from three kinds of sources:** the coding agents' own files, private files for web
+  chats, and the journal for apps without readable files. No new database table: a kept web chat is
+  a copy, not runtime state.
+- **The complete chat, not a summary.** A summary loses what turns out to matter (D-058,
+  *Handoff Debt*). What does not fit is shortened from the oldest tool results on, and it says so.
+- **The extension only watches and fills in.** It reads the response the page itself asked for,
+  because the visible text lacks documents and tool results. It never presses "send".
+- **Native messaging instead of the local web server:** no port and no key in the browser.
+- **The person's words decide what is offered:** the option names the app of the newest chat; the
+  list has all of them.
+
+**Consequences.** Any connected agent can read the person's other chats through three read-only
+tools. That is the purpose, and also a risk if an agent follows instructions planted in a file. The
+tools are for the person's request only, and the host's question before a tool call remains.
+Whether an extension that reads one's own open chat is within a provider's terms is not settled
+here; a person who does not want it leaves the extension out, and `chats import` with the
+provider's own export still works.
+
+**Verified.** The extension and the link in Chromium, on stand-ins for the two web pages with the
+editor library those pages are believed to use (ProseMirror). The page in the official MCP Apps
+host library. The entry point, page and list through the real Codex engine, and a whole chat
+through the prompt into the real Claude Code, with a stand-in for the AI service. **Not verified:**
+the real claude.ai, chatgpt.com and gemini.google.com pages, the ChatGPT and Claude desktop apps,
+macOS and Windows. The web pages' formats are not documented and can change.
+
+---
+
 _Continuum is proprietary and confidential. © 2026 the Continuum copyright holder. All rights reserved. See [LICENSE](../LICENSE)._

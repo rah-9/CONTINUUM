@@ -1,0 +1,175 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: LicenseRef-Continuum-Proprietary
+     Copyright (c) 2026 the Continuum copyright holder. All rights reserved.
+     The list ChatGPT (and any app that shows MCP Apps) opens for "Continue a chat". It speaks
+     the MCP Apps protocol over postMessage; it loads nothing from the network. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Continue a chat</title>
+<style>
+  :root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 14%, transparent);
+          --soft: color-mix(in srgb, currentColor 62%, transparent); }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px; font: 15px/1.45 var(--font-sans, system-ui, sans-serif);
+         color: var(--color-text-primary, CanvasText); background: transparent; }
+  main { max-width: 680px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 12px; font-weight: 600; }
+  input { width: 100%; font: inherit; color: inherit; background: transparent; padding: 9px 12px;
+          border: 1px solid var(--line); border-radius: 10px; }
+  ul { list-style: none; margin: 10px 0 0; padding: 0; }
+  li button { display: block; width: 100%; text-align: left; font: inherit; color: inherit;
+              background: none; border: 0; border-radius: 10px; padding: 10px 12px; cursor: pointer; }
+  li button:hover, li button:focus-visible { background: color-mix(in srgb, currentColor 7%, transparent); }
+  li button:disabled { opacity: .5; cursor: default; }
+  .title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .about, #status { color: var(--soft); font-size: 13px; }
+  #status { margin: 12px; min-height: 1.4em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Continue a chat</h1>
+  <input id="search" type="search" placeholder="Search your chats" aria-label="Search your chats">
+  <ul id="chats"></ul>
+  <p id="status" role="status">Looking for your chats…</p>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const waiting = new Map();
+let next = 1, host = {}, chats = [], busy = false;
+
+function send(message) { window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*"); }
+function ask(method, params) {
+  return new Promise((resolve, reject) => {
+    const id = next++;
+    waiting.set(id, { resolve, reject });
+    send({ id, method, params });
+  });
+}
+window.addEventListener("message", ({ source, data }) => {
+  if (source !== window.parent || !data || data.jsonrpc !== "2.0") return;
+  if (data.id !== undefined && !data.method) {
+    const call = waiting.get(data.id);
+    waiting.delete(data.id);
+    if (call) data.error ? call.reject(new Error(data.error.message)) : call.resolve(data.result);
+  } else if (data.method === "ui/notifications/tool-result") {
+    show(result(data.params));
+  } else if (data.method === "ui/notifications/host-context-changed") {
+    look(data.params);
+  } else if (data.id !== undefined) {
+    send({ id: data.id, result: {} });                       // ping, resource teardown
+  }
+});
+
+// A tool's result: as an object, or as the same JSON in its text.
+function result(r) {
+  if (r && r.structuredContent) return r.structuredContent.result || r.structuredContent;
+  try { return JSON.parse(r.content.find((c) => c.type === "text").text); } catch { return {}; }
+}
+async function tool(name, args) {
+  const r = result(await ask("tools/call", { name, arguments: args }));
+  if (r.error) throw new Error(r.error);
+  return r;
+}
+function look(context) {
+  if (!context) return;
+  if (context.theme) document.documentElement.style.colorScheme = context.theme;
+  const variables = (context.styles && context.styles.variables) || {};
+  for (const [name, value] of Object.entries(variables))
+    if (value) document.documentElement.style.setProperty(name, value);
+}
+function ago(when) {
+  const minutes = Math.max(0, (Date.now() - Date.parse(when)) / 60000);
+  const words = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+  return minutes < 60 ? words.format(-Math.round(minutes), "minute")
+    : minutes < 1440 ? words.format(-Math.round(minutes / 60), "hour")
+    : words.format(-Math.round(minutes / 1440), "day");
+}
+function show(found) {
+  if (!found || !Array.isArray(found.chats)) return;
+  chats = found.chats;
+  draw();
+}
+function draw() {
+  const words = $("search").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = chats.filter((c) => words.every(
+    (w) => `${c.title} ${c.project} ${c.app}`.toLowerCase().includes(w)));
+  $("chats").replaceChildren(...hits.map((chat) => {
+    const row = document.createElement("li"), button = document.createElement("button");
+    const title = document.createElement("span"), about = document.createElement("span");
+    title.className = "title";
+    title.textContent = chat.title;
+    about.className = "about";
+    about.textContent = [chat.app, chat.project, ago(chat.updated)].filter(Boolean).join(" · ");
+    button.append(title, about);
+    button.disabled = busy;
+    button.onclick = () => pick(chat);
+    row.append(button);
+    return row;
+  }));
+  if (!busy) $("status").textContent = hits.length ? "" : chats.length ? "No chat matches."
+    : "No chats from other apps yet. Open one in claude.ai or chatgpt.com with the Continuum " +
+      "browser extension, or in a coding agent on this computer.";
+}
+
+async function pick(chat) {
+  busy = true;
+  draw();
+  $("status").textContent = `Loading “${chat.title}”…`;
+  try {
+    const loaded = await tool("load_chat", { chat: chat.chat });
+    await hand(chat, loaded.text);
+    $("status").textContent = `“${chat.title}” is loaded. Continue in the chat.`;
+  } catch (error) {
+    $("status").textContent = `That did not work: ${error.message}`;
+  }
+  busy = false;
+  for (const button of document.querySelectorAll("li button")) button.disabled = false;
+}
+
+// ChatGPT opens a new conversation with the chat attached; other apps get it as a message.
+async function hand(chat, text) {
+  const line = `Continue my chat “${chat.title}” from ${chat.app}.`;
+  const extended = host.hostCapabilities && host.hostCapabilities.experimental
+    && host.hostCapabilities.experimental["openai/message"];
+  const tries = [];
+  if (extended) {
+    const _meta = { "openai/message": { target: "new" } };
+    tries.push({ content: [{ type: "text", text: line }, {
+      type: "resource", _meta: { "openai/title": chat.title, "openai/description": `Chat from ${chat.app}` },
+      resource: { uri: `continuum://chat/${encodeURIComponent(chat.chat)}`, mimeType: "text/markdown", text } }],
+      _meta });
+    tries.push({ content: [{ type: "text", text }], _meta });
+  }
+  tries.push({ content: [{ type: "text", text }] });
+  // the last way always fits: the AI loads the chat itself
+  tries.push({ content: [{ type: "text", text:
+    `${line} Load it with Continuum's tool load_chat (chat="${chat.chat}") and carry on from it.` }] });
+  let failed;
+  for (const params of tries) {
+    try {
+      const answer = await ask("ui/message", { role: "user", ...params });
+      if (!answer || !answer.isError) return;
+      failed = new Error("the app refused the message");
+    } catch (error) { failed = error; }
+  }
+  throw failed;
+}
+
+$("search").oninput = draw;
+(async () => {
+  host = await ask("ui/initialize", { protocolVersion: "2026-01-26",
+    appInfo: { name: "continuum", version: "1" },
+    appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] } }) || {};
+  look(host.hostContext);
+  send({ method: "ui/notifications/initialized", params: {} });
+  new ResizeObserver(() => send({ method: "ui/notifications/size-changed",
+    params: { height: Math.ceil(document.documentElement.scrollHeight) } })).observe(document.body);
+  if (!chats.length) show(await tool("continue_chat", {}));
+})().catch((error) => { $("status").textContent = `That did not work: ${error.message}`; });
+</script>
+</body>
+</html>

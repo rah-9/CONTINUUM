@@ -22,35 +22,48 @@ That is all. There is nothing to choose and nothing to repeat per project. `conn
    keeps using that one;
 2. **sets up the memory**: a small model (about 30 MB) that runs on your computer and
    organises the memory by topic. No AI service, no key, no cost;
-3. **connects every AI app it finds**: Claude Code, Codex, Cursor, Gemini CLI, OpenCode,
-   Antigravity, VS Code (Copilot), Windsurf and Claude Desktop.
+3. **connects every AI app it finds**: ChatGPT's desktop app and Codex, Claude Code, Claude
+   Desktop, Cursor, Gemini CLI, OpenCode, Antigravity, VS Code (Copilot) and Windsurf;
+4. **prepares the browser** (Chrome, Edge, Brave, Chromium, Vivaldi) for the extension that shows
+   "Continue a chat from ..." on chatgpt.com, claude.ai and gemini.google.com.
+
+**One step by hand, once:** browsers do not let a program add an extension. Open
+`chrome://extensions`, switch on "Developer mode", choose "Load unpacked" and pick the folder
+`connect` printed (`~/.continuum/browser-extension`).
 
 It prints one line per app. Run it again whenever you install a new app or update Continuum.
 Its exit code is 0 when everything is connected.
 
-**Agents:** the one step you cannot do for the user is approving Continuum's hooks in Codex
-(open Codex, type `/hooks`). Tell them if `connect` lists Codex.
+**Agents:** two steps you cannot do for the user: adding the browser extension (above), and
+approving Continuum's hooks in Codex (open Codex, type `/hooks`). Tell them.
 
 ## Use it
+
+**Continue a chat in another app.** Finish a chat in Claude, open ChatGPT, choose "Continue a chat
+from Claude", pick the chat. All of it is there. The other way round is the same. Where the option
+is in each app, and what is kept: [docs/CONTINUE-A-CHAT.md](docs/CONTINUE-A-CHAT.md).
+
+**Work in a project.** Restart the apps that were open. Then work as usual. Open another app or
+model in the same project and it already knows what you asked, what was done and what is left.
 
 ```bash
 continuum app
 ```
 
-opens the app: one box for questions and work. It uses the AI apps
+opens Continuum's own app: one box for questions and work. It uses the AI apps
 you are signed in to and moves to another one when one reaches its limit. It asks before anything
-leaves your project. You can also keep using your AI apps directly:
-
-Restart the apps that were open. Then work as usual. Open another app or model in the same
-project and it already knows what you asked, what was done and what is left.
+leaves your project.
 
 **What is recorded:** in git projects, your messages, the agent's answers and its tool calls,
 in the database on your computer. Secrets it recognises are removed first; a screenshot is
 stored as it is. Nothing is sent anywhere. The app you open next gets the brief as context, so
 its AI provider sees the brief like anything else in the chat.
 
-**ChatGPT and other chats in a browser** cannot start programs on your computer. Run
-`continuum handoff` in the project and paste the result (it is copied for you).
+With the extension, the claude.ai, chatgpt.com and gemini.google.com chats you open are kept too, as
+private files on your computer. `continuum chats forget CHAT` deletes one.
+
+**Where the option cannot be shown** (Firefox, Safari, phones): run `continuum handoff` in a project and
+paste the result, which is copied for you. `continuum chats show CHAT` prints one complete chat.
 
 **Several computers, or a cloud container:** share one memory by giving `connect` the URL of a
 PostgreSQL you host. In containers, use [`integrations/cloud/setup.sh`](integrations/cloud/setup.sh).
@@ -67,6 +80,8 @@ continuum coding brief --repo .     # in a project you worked in: what the next 
 | `continuum: command not found` | `uv tool update-shell`, then open a new terminal |
 | `connect` says SKIPPED for an app | its settings file has comments or errors; the line names the file. It was not changed |
 | nothing from the last chat | restart the app; in Codex approve the hooks with `/hooks`; see `~/.continuum/hooks.log` |
+| no "Continue a chat" on a web page | add the extension (above) and reload the page; it is offered in a new chat |
+| a web chat is not in the list | open it once in the browser, so that it can be kept |
 | the database does not answer | start your PostgreSQL (`docker start continuum-pg` for the old setup). If you never had one: `continuum connect new` |
 
 ## Update and remove

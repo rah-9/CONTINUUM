@@ -50,6 +50,16 @@ def build_parser() -> argparse.ArgumentParser:
     ho = sub.add_parser("handoff", help="copy the memory of this project, to paste into a "
                                         "chat that cannot run local tools (ChatGPT, ...)")
     ho.add_argument("repo", nargs="?", default=".")
+    ch = sub.add_parser("chats", help="your chats from every AI app on this computer")
+    ch.set_defaults(chats_cmd=None, search=None)
+    chs = ch.add_subparsers(dest="chats_cmd")
+    chl = chs.add_parser("list", help="newest first; SEARCH: words from the title or the app")
+    chl.add_argument("search", nargs="?")
+    chs.add_parser("show", help="print one chat completely").add_argument("chat")
+    chs.add_parser("import", help="bring in every chat of a Claude or ChatGPT data export "
+                   "(the .zip they send you)").add_argument("file")
+    chs.add_parser("forget", help="delete a claude.ai, chatgpt.com or gemini.google.com chat "
+                   "kept on this computer").add_argument("chat")
     sub.add_parser("doctor", help="check database, schema, tasks and model profiles")
     sub.add_parser("tasks", help="list pre-registered tasks")
     sub.add_parser("runs", help="list run ids")
@@ -326,6 +336,14 @@ def _main(argv: list[str] | None = None) -> int:
         try:
             return setup_cli.connect(args.database) if args.cmd == "connect" \
                 else setup_cli.disconnect()
+        except (ContinuumError, OSError, ValueError) as exc:
+            print(f"Not finished: {exc}", file=sys.stderr)
+            return 2
+    if args.cmd == "chats":
+        from continuum.interfaces import setup_cli
+
+        try:
+            return setup_cli.chats(args)
         except (ContinuumError, OSError, ValueError) as exc:
             print(f"Not finished: {exc}", file=sys.stderr)
             return 2

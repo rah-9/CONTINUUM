@@ -22,7 +22,8 @@ EXPECTED_TOOLS = {"list_tasks", "run_task", "resume_run", "cancel_run", "get_sta
                   "coding_resume", "coding_start", "coding_brief", "coding_add_task",
                   "coding_set_task_status", "coding_complete_task", "coding_note",
                   "coding_checkpoint", "coding_run_check", "coding_sessions", "coding_close",
-                  "coding_recall", "coding_show", "coding_view_image"}
+                  "coding_recall", "coding_show", "coding_view_image",
+                  "continue_chat", "load_chat", "read_chat"}
 
 
 @pytest.fixture
@@ -243,3 +244,36 @@ def test_a_screenshot_from_the_chat_is_shown_to_the_next_model_over_mcp(server_e
     picture = next(c for c in result.content if getattr(c, "type", None) == "image")
     assert getattr(picture, "mime_type", None) == "image/png"
     assert base64.b64decode(picture.data) == base64.b64decode(png)
+
+
+async def _chat_flow(env: dict) -> dict:
+    params = StdioServerParameters(command=_continuum(), args=["mcp"], env=env)
+    async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
+        await session.initialize()
+        tools = {t.name: t for t in (await session.list_tools()).tools}
+        ui = tools["continue_chat"].meta["ui"]["resourceUri"]
+        return {"tool": tools["continue_chat"],
+                "panel": (await session.read_resource(ui)).contents[0],
+                "list": _payload(await session.call_tool("continue_chat", {"search": "tea"})),
+                "load": _payload(await session.call_tool("load_chat", {"chat": "gemini:g-1"})),
+                "read": _payload(await session.call_tool("read_chat", {"chat": "gemini:g-1"})),
+                "bad": _payload(await session.call_tool("load_chat", {"chat": "gemini:../x"})),
+                "prompt": (await session.get_prompt("continue_chat", {"chat": "tea"})
+                           ).messages[0].content.text}
+
+
+def test_a_chat_from_another_app_continues_over_mcp(server_env, tmp_path):
+    """ChatGPT's sidebar entry, its page, and the chat itself (D-059)."""
+    from continuum.chats.web import Shelf
+
+    Shelf(tmp_path / "home").capture({"app": "gemini", "id": "g-1", "title": "Tea", "visible": [
+        {"role": "user", "text": "Which tea?"}, {"role": "assistant", "text": "Oolong."}]})
+    out = asyncio.run(_chat_flow({**server_env, "HOME": str(tmp_path)}))
+    assert out["tool"].meta["openai/ui"] == {"entrypoints": [{"type": "global"}]}
+    assert out["tool"].input_schema.get("required", []) == []      # the entry opens with {}
+    assert out["panel"].mime_type == "text/html;profile=mcp-app"
+    assert "http" not in out["panel"].text.split("<style>")[1]     # it loads nothing
+    assert [c["title"] for c in out["list"]["chats"]] == ["Tea"]
+    assert "Oolong." in out["load"]["text"] and out["load"]["complete"]
+    assert "Oolong." in out["read"]["text"] and out["bad"]["code"] == "not_found"
+    assert "Oolong." in out["prompt"]

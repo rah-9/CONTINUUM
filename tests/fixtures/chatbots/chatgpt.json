@@ -1,0 +1,327 @@
+{
+ "title": "Word counter script",
+ "create_time": 1798275600.5,
+ "update_time": 1798279200.5,
+ "conversation_id": "66666666-7777-4888-9999-aaaaaaaaaaaa",
+ "current_node": "m",
+ "mapping": {
+  "root": {
+   "id": "root",
+   "parent": null,
+   "children": [
+    "a"
+   ],
+   "message": null
+  },
+  "a": {
+   "id": "a",
+   "parent": "root",
+   "children": [
+    "b"
+   ],
+   "message": {
+    "id": "a",
+    "author": {
+     "role": "system",
+     "name": null
+    },
+    "create_time": 1798275660,
+    "content": {
+     "content_type": "text",
+     "parts": [
+      ""
+     ]
+    },
+    "recipient": "all",
+    "metadata": {
+     "is_visually_hidden_from_conversation": true
+    }
+   }
+  },
+  "b": {
+   "id": "b",
+   "parent": "a",
+   "children": [
+    "c"
+   ],
+   "message": {
+    "id": "b",
+    "author": {
+     "role": "user",
+     "name": null
+    },
+    "create_time": 1798275720,
+    "content": {
+     "content_type": "text",
+     "parts": [
+      "Write a Python script that counts words."
+     ]
+    },
+    "recipient": "all",
+    "metadata": {
+     "attachments": [
+      {
+       "id": "f",
+       "name": "book.txt"
+      }
+     ]
+    }
+   }
+  },
+  "c": {
+   "id": "c",
+   "parent": "b",
+   "children": [
+    "d"
+   ],
+   "message": {
+    "id": "c",
+    "author": {
+     "role": "assistant",
+     "name": null
+    },
+    "create_time": 1798275780,
+    "content": {
+     "content_type": "thoughts",
+     "thoughts": [
+      {
+       "summary": "private reasoning"
+      }
+     ]
+    },
+    "recipient": "all",
+    "metadata": {}
+   }
+  },
+  "d": {
+   "id": "d",
+   "parent": "c",
+   "children": [
+    "e"
+   ],
+   "message": {
+    "id": "d",
+    "author": {
+     "role": "assistant",
+     "name": null
+    },
+    "create_time": 1798275840,
+    "content": {
+     "content_type": "code",
+     "language": "unknown",
+     "text": "{\"search_query\":[{\"q\":\"python Counter\"}]}"
+    },
+    "recipient": "web.run",
+    "metadata": {}
+   }
+  },
+  "e": {
+   "id": "e",
+   "parent": "d",
+   "children": [
+    "f"
+   ],
+   "message": {
+    "id": "e",
+    "author": {
+     "role": "tool",
+     "name": "web.run"
+    },
+    "create_time": 1798275900,
+    "content": {
+     "content_type": "text",
+     "parts": [
+      "collections.Counter counts hashable objects"
+     ]
+    },
+    "recipient": "all",
+    "metadata": {}
+   }
+  },
+  "f": {
+   "id": "f",
+   "parent": "e",
+   "children": [
+    "g"
+   ],
+   "message": {
+    "id": "f",
+    "author": {
+     "role": "assistant",
+     "name": null
+    },
+    "create_time": 1798275960,
+    "content": {
+     "content_type": "code",
+     "text": "from collections import Counter\nprint(Counter(open('book.txt').read().split()).most_common(3))"
+    },
+    "recipient": "python",
+    "metadata": {}
+   }
+  },
+  "g": {
+   "id": "g",
+   "parent": "f",
+   "children": [
+    "h"
+   ],
+   "message": {
+    "id": "g",
+    "author": {
+     "role": "tool",
+     "name": "python"
+    },
+    "create_time": 1798276020,
+    "content": {
+     "content_type": "execution_output",
+     "text": "[('the', 812), ('and', 401), ('of', 377)]"
+    },
+    "recipient": "all",
+    "metadata": {}
+   }
+  },
+  "h": {
+   "id": "h",
+   "parent": "g",
+   "children": [
+    "i",
+    "j"
+   ],
+   "message": {
+    "id": "h",
+    "author": {
+     "role": "assistant",
+     "name": null
+    },
+    "create_time": 1798276080,
+    "content": {
+     "content_type": "text",
+     "parts": [
+      "The script works. \ue200cite\ue202turn0search0\ue201"
+     ]
+    },
+    "recipient": "all",
+    "metadata": {
+     "content_references": [
+      {
+       "matched_text": "\ue200cite\ue202turn0search0\ue201",
+       "type": "webpage",
+       "alt": "([docs](https://docs.python.org))"
+      }
+     ]
+    }
+   }
+  },
+  "i": {
+   "id": "i",
+   "parent": "h",
+   "children": [],
+   "message": {
+    "id": "i",
+    "author": {
+     "role": "user",
+     "name": null
+    },
+    "create_time": 1798276140,
+    "content": {
+     "content_type": "text",
+     "parts": [
+      "An abandoned question"
+     ]
+    },
+    "recipient": "all",
+    "metadata": {}
+   }
+  },
+  "j": {
+   "id": "j",
+   "parent": "h",
+   "children": [
+    "k"
+   ],
+   "message": {
+    "id": "j",
+    "author": {
+     "role": "user",
+     "name": null
+    },
+    "create_time": 1798276200,
+    "content": {
+     "content_type": "text",
+     "parts": [
+      "Put it in a document"
+     ]
+    },
+    "recipient": "all",
+    "metadata": {}
+   }
+  },
+  "k": {
+   "id": "k",
+   "parent": "j",
+   "children": [
+    "l"
+   ],
+   "message": {
+    "id": "k",
+    "author": {
+     "role": "assistant",
+     "name": null
+    },
+    "create_time": 1798276260,
+    "content": {
+     "content_type": "text",
+     "parts": [
+      "{\"name\":\"Word counter\",\"type\":\"document\",\"content\":\"# Word counter\\n\\nRun it with a file name.\"}"
+     ]
+    },
+    "recipient": "canmore.create_textdoc",
+    "metadata": {}
+   }
+  },
+  "l": {
+   "id": "l",
+   "parent": "k",
+   "children": [
+    "m"
+   ],
+   "message": {
+    "id": "l",
+    "author": {
+     "role": "tool",
+     "name": "canmore.create_textdoc"
+    },
+    "create_time": 1798276320,
+    "content": {
+     "content_type": "text",
+     "parts": [
+      "Successfully created text document"
+     ]
+    },
+    "recipient": "all",
+    "metadata": {}
+   }
+  },
+  "m": {
+   "id": "m",
+   "parent": "l",
+   "children": [],
+   "message": {
+    "id": "m",
+    "author": {
+     "role": "assistant",
+     "name": null
+    },
+    "create_time": 1798276380,
+    "content": {
+     "content_type": "text",
+     "parts": [
+      "The document is ready."
+     ]
+    },
+    "recipient": "all",
+    "metadata": {}
+   }
+  }
+ }
+}

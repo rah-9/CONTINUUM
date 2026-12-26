@@ -1,0 +1,219 @@
+{
+ "uuid": "11111111-2222-4333-8444-555555555555",
+ "name": "Plan the tea shop",
+ "updated_at": "2026-12-26T09:20:00Z",
+ "current_leaf_message_uuid": "m9",
+ "chat_messages": [
+  {
+   "uuid": "m1",
+   "sender": "human",
+   "created_at": "2026-12-26T09:01:00Z",
+   "parent_message_uuid": "00000000-0000-4000-8000-000000000000",
+   "text": "",
+   "content": [
+    {
+     "type": "text",
+     "text": "Help me open a tea shop in Leeds. Budget is 40,000 pounds."
+    }
+   ],
+   "attachments": [
+    {
+     "file_name": "notes.txt",
+     "extracted_content": "The landlord wants 3 months up front."
+    }
+   ],
+   "files": [
+    {
+     "file_name": "lease.pdf"
+    }
+   ]
+  },
+  {
+   "uuid": "m2",
+   "sender": "assistant",
+   "created_at": "2026-12-26T09:02:00Z",
+   "parent_message_uuid": "m1",
+   "text": "",
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "private reasoning"
+    },
+    {
+     "type": "text",
+     "text": "I will check rents first."
+    },
+    {
+     "type": "tool_use",
+     "id": "t1",
+     "name": "web_search",
+     "input": {
+      "query": "shop rents Leeds 2026"
+     }
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "t1",
+     "content": [
+      {
+       "type": "knowledge",
+       "title": "Leeds rents",
+       "url": "https://example.org/rents",
+       "text": "Average 21 pounds per square foot"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Rents average 21 pounds per square foot."
+    }
+   ],
+   "attachments": [],
+   "files": []
+  },
+  {
+   "uuid": "m3",
+   "sender": "human",
+   "created_at": "2026-12-26T09:03:00Z",
+   "parent_message_uuid": "m2",
+   "text": "",
+   "content": [
+    {
+     "type": "text",
+     "text": "Wrong question, forget it."
+    }
+   ],
+   "attachments": [],
+   "files": []
+  },
+  {
+   "uuid": "m4",
+   "sender": "assistant",
+   "created_at": "2026-12-26T09:04:00Z",
+   "parent_message_uuid": "m3",
+   "text": "",
+   "content": [
+    {
+     "type": "text",
+     "text": "An answer on the abandoned branch."
+    }
+   ],
+   "attachments": [],
+   "files": []
+  },
+  {
+   "uuid": "m5",
+   "sender": "human",
+   "created_at": "2026-12-26T09:05:00Z",
+   "parent_message_uuid": "m2",
+   "text": "",
+   "content": [
+    {
+     "type": "text",
+     "text": "Write the business plan as a document."
+    }
+   ],
+   "attachments": [],
+   "files": []
+  },
+  {
+   "uuid": "m6",
+   "sender": "assistant",
+   "created_at": "2026-12-26T09:06:00Z",
+   "parent_message_uuid": "m5",
+   "text": "",
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "t2",
+     "name": "artifacts",
+     "input": {
+      "command": "create",
+      "type": "text/markdown",
+      "title": "Business plan",
+      "content": "# Business plan\n\n1. Loose leaf only\n2. Open on 1 March"
+     }
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "t2",
+     "content": [
+      {
+       "type": "text",
+       "text": "OK"
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "The plan is written."
+    }
+   ],
+   "attachments": [],
+   "files": []
+  },
+  {
+   "uuid": "m7",
+   "sender": "human",
+   "created_at": "2026-12-26T09:07:00Z",
+   "parent_message_uuid": "m6",
+   "text": "",
+   "content": [
+    {
+     "type": "text",
+     "text": "Let agents compare three suppliers."
+    }
+   ],
+   "attachments": [],
+   "files": []
+  },
+  {
+   "uuid": "m8",
+   "sender": "assistant",
+   "created_at": "2026-12-26T09:08:00Z",
+   "parent_message_uuid": "m7",
+   "text": "",
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "t3",
+     "name": "launch_extended_search_task",
+     "input": {
+      "command": "Compare suppliers"
+     }
+    },
+    {
+     "type": "tool_result",
+     "tool_use_id": "t3",
+     "content": [
+      {
+       "type": "text",
+       "text": "Agent 1: Harrow Teas, 9 pounds/kg. Agent 2: Lin & Co, 7 pounds/kg."
+      }
+     ]
+    },
+    {
+     "type": "text",
+     "text": "Lin & Co is cheapest at 7 pounds per kilo."
+    }
+   ],
+   "attachments": [],
+   "files": []
+  },
+  {
+   "uuid": "m9",
+   "sender": "human",
+   "created_at": "2026-12-26T09:09:00Z",
+   "parent_message_uuid": "m8",
+   "text": "",
+   "content": [
+    {
+     "type": "text",
+     "text": "Good, we take Lin & Co."
+    }
+   ],
+   "attachments": [],
+   "files": []
+  }
+ ]
+}

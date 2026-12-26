@@ -112,7 +112,7 @@ def test_only_installed_apps_are_touched(tmp_path, monkeypatch):
     monkeypatch.setattr(connect, "_has", lambda *programs: "codex" in programs)
     for var in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "COPILOT_HOME", "APPDATA"):
         monkeypatch.delenv(var, raising=False)
-    assert [r["app"] for r in connect.run(CMD)] == ["Codex"]
+    assert [r["app"] for r in connect.run(CMD)] == ["ChatGPT desktop app and Codex"]
     assert {p.name for p in tmp_path.iterdir()} == {".codex"}
 
 

@@ -11,8 +11,10 @@ import os
 import shutil
 import subprocess
 import sys
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
+from continuum.chats import browser_host
 from continuum.coding import connect as wiring
 from continuum.interfaces import database
 from continuum.interfaces.settings import Settings
@@ -56,6 +58,12 @@ def connect(choice: str | None) -> int:
               f"{r['gives'] if r['ok'] else r['note']}")
         if r["ok"] and r["note"]:
             print(f"             one step for you: {r['note']}")
+    browsers, folder = browser_host.register(wiring.command_path(), settings.home)
+    if browsers:
+        print(f"Browser:  ready for the extension ({', '.join(browsers)})")
+        print(f"""             one step for you, once: open chrome://extensions, switch on
+             "Developer mode", choose "Load unpacked" and pick {folder}
+             Then chatgpt.com, claude.ai and gemini.google.com show "Continue a chat from ...".""")
     print("\nRestart the apps that are open. From then on, Continuum keeps the chats and tool "
           "calls you make inside git\nprojects in the database above, and gives them to "
           "whichever app or model you open next in that project.\nSecrets it recognises are "
@@ -73,10 +81,43 @@ def disconnect() -> int:
     for r in failed:
         print(f"  {r['app']}: {r['note']}")
     home = Settings().home
+    browser_host.unregister(home)
     database.stop(home)
     print("Disconnected from every app." if not failed else "Some files need your attention.")
     print(f"Your history is kept (see {home}); `continuum connect` brings everything back.")
     return 1 if failed else 0
+
+
+def chats(args: Any) -> int:
+    """The person's chats from every app, and a data export brought in."""
+    from continuum.chats.library import Library
+    from continuum.interfaces.sdk import Continuum
+
+    home, opened = Settings().home, list[Continuum]()
+
+    def store() -> Any:
+        opened.append(Continuum())
+        return opened[-1].store
+
+    library = Library(home, store)
+    try:
+        if args.chats_cmd == "import":
+            count = library.shelf.import_export(Path(args.file).expanduser())
+            print(f"Brought in {count['claude']} Claude and {count['chatgpt']} ChatGPT chats.")
+        elif args.chats_cmd == "show":
+            print(library.text(args.chat, 1 << 40).text)
+        elif args.chats_cmd == "forget":
+            app, _, ident = args.chat.partition(":")
+            done = library.shelf.forget(app, ident)
+            print("Deleted from this computer." if done else "No such web chat is kept here.")
+        else:
+            for c in library.view(search=args.search or ""):
+                print(f"{c['updated'][:16].replace('T', ' ')}  {c['app']}: {c['title']}\n"
+                      f"                  {c['chat']}")
+    finally:
+        for sdk in opened:
+            sdk.close()
+    return 0
 
 
 def handoff(sdk: Continuum, repo: str) -> int:

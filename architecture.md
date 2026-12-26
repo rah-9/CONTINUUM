@@ -38,13 +38,14 @@ another model:
 - **progress**: finished work is redone or thrown away;
 - **certainty about side effects**: did the upload, email or `git push` really happen?
 
-Continuum keeps both outside the model, in PostgreSQL. The repository contains three products that
+Continuum keeps both outside the model, in PostgreSQL. The repository contains four parts, most of which
 share one database layer, plus the tools that test them:
 
 | Part | Who drives the work | What Continuum does | Main code |
 |---|---|---|---|
 | **A. Task runtime** | Continuum. It calls the model and runs the tools | Runs pre-registered tasks made of verifiable milestones; ledgers every tool call; recovers after crashes; switches models | `src/continuum/core`, `tools`, `verify`, `models` |
 | **B. Coding continuity** | A coding app (Claude Code, Codex, Gemini CLI, Cursor …) | Records the chat and every tool call through app hooks; gives the next model or chat a "brief" | `src/continuum/coding` |
+| **Continue a chat** | A person, inside any AI app | Offers their chats from other apps there and loads the chosen one completely | `src/continuum/chats` |
 | **C. The app** | A person, in the browser | Runs chats, tasks, workflows and schedules on the installed AI apps; moves work between them; runs allowed outside actions once | `src/continuum/app` |
 | **Continuum Lab** | Tests | Injects faults and compares the runtime with a plain baseline | `eval/continuum_lab` |
 | **Handoff trials** | Real models, run by hand | Measure whether a real model switch keeps the work | `eval/handoff_trials`, `eval/compression_test` |
@@ -516,7 +517,21 @@ several people one database with separate memories, using PostgreSQL roles and r
 
 ---
 
-### 6.9 Workflow C: the app (`continuum app`)
+### 6.9 Continuing a chat in another AI app (`src/continuum/chats`)
+
+1. `chats/library.py` lists the person's chats: the coding agents' own files (`local.py`), web chats
+   kept in `~/.continuum/chats` (`web.py`) and what only the hooks saw (`journal.py`).
+2. On claude.ai, chatgpt.com and gemini.google.com the extension hands over the open chat: `tap.js`
+   passes on what the page loaded, `page.js` adds newer messages. `background.js` talks to
+   `browser_host.py`, which the browser starts through `entry.py`.
+3. The option: the extension's button in a new web chat, or the MCP tool `continue_chat` with its page
+   `panel.html`, which ChatGPT puts into its sidebar, or the MCP prompt `continue_chat`.
+4. `render.py` writes the chosen chat as one text, complete unless it does not fit. The extension puts
+   it into the message box and sends nothing; the page asks the app for a new conversation with it.
+
+More: [`docs/CONTINUE-A-CHAT.md`](docs/CONTINUE-A-CHAT.md), `docs/02-ARCHITECTURE-AND-FLOWS.md` §11.
+
+### 6.10 Workflow C: the app (`continuum app`)
 
 1. `app/launch.py` starts one background process (`Lock("app")`), which serves `app/ui` on
    `127.0.0.1` and runs `app/worker.py` in a thread. The browser gets the key once, as a cookie.
@@ -675,6 +690,7 @@ All of them call the same `Continuum` class in `interfaces/sdk.py`.
 | Group | Commands |
 |---|---|
 | App | `app`, `app stop`, `app background` |
+| Chats | `chats`, `chats list`, `chats show`, `chats import`, `chats forget` |
 | Setup | `connect`, `disconnect`, `handoff`, `doctor`, `db-init`, `models pull`, `models list` |
 | Runs | `tasks`, `runs`, `run`, `resume`, `status`, `inspect`, `trace`, `resolve`, `cancel` |
 | Servers | `serve`, `mcp`, `hook APP` |
@@ -686,10 +702,11 @@ All of them call the same `Continuum` class in `interfaces/sdk.py`.
 **HTTP** (`127.0.0.1` only; non-loopback `Host` or `Origin` headers are refused): `POST /runs`,
 `GET /runs/{id}`, `GET /runs/{id}/trace`, `POST /runs/{id}/resume`, `POST /runs/{id}/actions/{action_id}/resolve`.
 
-**MCP over stdio, 22 tools**
+**MCP over stdio, 25 tools**
 
 - 8 for runs: `list_tasks`, `run_task`, `resume_run`, `cancel_run`, `get_status`, `inspect_run`, `pending_decisions`, `list_runs`
 - 14 for coding: `coding_resume`, `coding_start`, `coding_brief`, `coding_add_task`, `coding_set_task_status`, `coding_complete_task`, `coding_note`, `coding_checkpoint`, `coding_run_check`, `coding_recall`, `coding_show`, `coding_view_image`, `coding_sessions`, `coding_close`
+- 3 for chats from other apps, read-only: `continue_chat` (with a page and an entry in ChatGPT's sidebar), `load_chat`, `read_chat`; also the prompt `continue_chat`
 
 Approving, confirming, registering checks, resolving unknown calls and erasing are deliberately absent.
 
@@ -794,16 +811,31 @@ Every file tracked by git when this was written is listed here.
 | File | Understanding |
 |---|---|
 | `src/continuum/interfaces/__init__.py` | Package marker |
-| `src/continuum/interfaces/entry.py` | The `continuum` command; routes hooks first to keep them fast |
+| `src/continuum/interfaces/entry.py` | The `continuum` command; routes hooks first to keep them fast, and the browser's calls to `browser_host.py` |
 | `src/continuum/interfaces/cli.py` | Every command (§10), error formatting, UTF-8 output on Windows |
 | `src/continuum/interfaces/sdk.py` | The `Continuum` class used by all interfaces; `doctor` |
 | `src/continuum/interfaces/database.py` | Chooses the database once; creates, starts and stops the private PostgreSQL |
-| `src/continuum/interfaces/setup_cli.py` | `connect`, `disconnect` and `handoff`, in plain sentences |
+| `src/continuum/interfaces/setup_cli.py` | `connect`, `disconnect`, `handoff` and `chats`, in plain sentences |
 | `src/continuum/interfaces/settings.py` | Environment variables → `Settings` |
 | `src/continuum/interfaces/registry.py` | Loads `config/tasks/*.yaml` and `models.yaml`; a broken task file is reported, not fatal |
 | `src/continuum/interfaces/loopback.py` | Refuses requests that do not come from this computer; used by both servers |
 | `src/continuum/interfaces/http_api.py` | Loopback FastAPI app |
-| `src/continuum/interfaces/mcp_facade.py` | The 22 MCP tools and the instructions given to agents |
+| `src/continuum/interfaces/mcp_facade.py` | The 25 MCP tools, the page and prompt "Continue a chat", and the instructions given to agents |
+
+**`src/continuum/chats`: continue a chat in another AI app**
+
+| File | Understanding |
+|---|---|
+| `src/continuum/chats/__init__.py` | What the package does |
+| `src/continuum/chats/model.py` | One shape for a chat from any app; the apps' names |
+| `src/continuum/chats/local.py` | Reads the files of Claude Code, Cowork, Codex, Gemini CLI and OpenCode, with sub-agents |
+| `src/continuum/chats/web.py` | Reads the data of claude.ai and chatgpt.com, adds what is newer on the page, keeps private files, imports data exports |
+| `src/continuum/chats/journal.py` | Chats of apps only the hooks see, from the journal |
+| `src/continuum/chats/library.py` | The list of all chats, and loading one |
+| `src/continuum/chats/render.py` | The chat as the text the next AI reads; what is shortened when it does not fit |
+| `src/continuum/chats/panel.html` | The page ChatGPT and other apps open for "Continue a chat" (MCP Apps) |
+| `src/continuum/chats/browser_host.py` | The browser's link to Continuum (native messaging), and setting it up |
+| `src/continuum/chats/extension/manifest.json`, `src/continuum/chats/extension/tap.js`, `src/continuum/chats/extension/page.js`, `src/continuum/chats/extension/background.js` | The browser extension: what the page loaded; keeping the chat, the option and filling the message box; the link |
 
 **`src/continuum/app`: the app**
 
@@ -943,6 +975,7 @@ All 17 use `continuum_lab.registry:lab_task` with fake models, so they run local
 | `docs/07-EVAL-PLAN.md` | Hypotheses, faults, metrics |
 | `docs/MEMORY-ALGORITHM.md`, `docs/MEMORY-QUALITY.md` | How part B remembers, and how well |
 | `docs/CODING-HANDOFF.md`, `docs/MODEL-SWITCHING.md`, `docs/OPERATIONS.md`, `docs/UPGRADING.md` | User guides |
+| `docs/CONTINUE-A-CHAT.md` | Continue a chat in another AI app: where the option is, what comes along, privacy, limits |
 | `docs/APP.md` | The app: how work runs, guarantees, limits |
 | `docs/HANDOFF-TRIALS.md`, `docs/VERIFICATION.md`, `docs/lab-reports/2026-10-13-safety-fake-adapter.md` | Results |
 | `docs/DECISIONS.md`, `docs/CHANGELOG.md`, `docs/PROJECT-JOURNAL.md`, `docs/REVIEW-CHANGES.md` | Reasons (D-numbers) and history |
@@ -956,7 +989,9 @@ All 17 use `continuum_lab.registry:lab_task` with fake models, so they run local
 | `tests/conftest.py` | A fresh schema per test, fake clock, lab factory; memory models off |
 | `tests/traceability.yaml` | Requirement → tests; checked by `tests/unit/test_traceability.py` |
 | `tests/fixtures/schema_v4_continuum_0_9.sql` | The old 0.9 schema, for upgrade tests |
+| `tests/fixtures/chatbots/page.html`, `tests/fixtures/chatbots/claude.json`, `tests/fixtures/chatbots/chatgpt.json`, `tests/fixtures/chatbots/check.cjs` | Stand-ins for claude.ai and chatgpt.com with a chat each, and the script that uses the extension on them |
 | **Unit** | |
+| `tests/unit/test_chats.py` | Every source read completely; merging with the page; shortening; privacy; the browser link |
 | `tests/unit/test_activity.py` | Every app's hook format, command classification, snapshots, locks, push parsing |
 | `tests/unit/test_canonical.py`, `tests/unit/test_evidence.py`, `tests/unit/test_ledger.py`, `tests/unit/test_state.py`, `tests/unit/test_manifest.py` | Encoding, containment, transitions, spec and manifest rules |
 | `tests/unit/test_packet.py`, `tests/unit/test_models.py` | Packet determinism and reduction; adapter normalisation, cost |
@@ -982,6 +1017,7 @@ All 17 use `continuum_lab.registry:lab_task` with fake models, so they run local
 | `tests/integration/test_working_memory.py` | Model memory with fake and local servers; no model call without opting in |
 | `tests/integration/test_isolation.py`, `tests/integration/test_privacy.py`, `tests/integration/test_upgrade.py` | People separated; erasure; old databases upgrade |
 | `tests/integration/test_recall.py` | Search in plain words across sessions; reminders: given, silent, once, per app |
+| `tests/integration/test_browser_extension.py` | The real extension in Chromium, both directions; chats from the journal; no database |
 | **Integration: app** | |
 | `tests/integration/test_app.py` | Limits, crashes, lost results, schedules, cancelling, access; with stand-in agents as real processes |
 | **Other layers** | |
@@ -1051,6 +1087,7 @@ Earlier findings (old version numbers, a wrong tool count, a tracked `.coverage`
 | Support for another coding app | `activity.py`, `hooks.py`, `install.py` | `integrations/`, `tests/unit/test_activity.py` |
 | What the brief shows | `brief.py`, `memory.py`, `worklog.py`, `digest.py` | `docs/MEMORY-ALGORITHM.md`, brief quality tests |
 | The agent rules | `integrations/AGENT_RULES.md` **and** `src/continuum/coding/agent_rules.md` | they must stay identical |
+| How a web page or app shows its chats changed | `src/continuum/chats/extension/page.js` (`SITES`), `src/continuum/chats/web.py`, `src/continuum/chats/local.py` | `tests/fixtures/chatbots`, `docs/CONTINUE-A-CHAT.md` |
 | The app | `src/continuum/app/worker.py`, `src/continuum/app/jobs.py` | `docs/APP.md`, `tests/integration/test_app.py` |
 | Another AI app that can do work | `src/continuum/app/engines.py` | `docs/APP.md` |
 | The version | `pyproject.toml`, `src/continuum/__init__.py`, `plugin.json` | `docs/CHANGELOG.md` |

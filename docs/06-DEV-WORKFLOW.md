@@ -150,7 +150,7 @@ may need a manually run check on the final commit before merging.
 - PostgreSQL-only (single host, one database) and local API only.
 - Event store is authoritative; leases are ephemeral infrastructure metadata.
 - Explicit task-defined milestones and operation identity; no model-generated milestones.
-- Trusted Python tools and a local stdio MCP server limited to task delegation and read-only inspection (no human decisions); no arbitrary code executor or remote MCP tool discovery.
+- Trusted Python tools and a local stdio MCP server limited to task delegation, coding continuity and read-only inspection (no human decisions); no arbitrary code executor or remote MCP tool discovery.
 - `inspect/replay` is side-effect-free; actual continuation happens via `resume`.
 - Continuum Lab is internal `eval/`; not a separate service/product.
 

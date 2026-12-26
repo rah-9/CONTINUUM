@@ -69,6 +69,7 @@ class App:
 
 FULL = "memory in every new chat, work recorded automatically"
 TOOLS = "memory through its tools (this app has no recording hooks we support)"
+CONTINUE = '; "Continue a chat" '           # chats from other AI apps (D-059)
 
 
 def _home(env: str, default: str) -> Path:
@@ -309,8 +310,10 @@ def apps() -> list[App]:
         App("Claude Code", lambda: _has("claude") or _home("CLAUDE_CONFIG_DIR",
                                                            ".claude").is_dir(),
             _claude_code, FULL),
-        App("Codex", lambda: _has("codex") or _home("CODEX_HOME", ".codex").is_dir(),
-            _codex, FULL),
+        # ChatGPT's desktop app reads Codex's settings
+        App("ChatGPT desktop app and Codex", lambda: _has("codex") or _home(
+            "CODEX_HOME", ".codex").is_dir() or Path("/Applications/ChatGPT.app").exists(),
+            _codex, FULL + CONTINUE + "in the ChatGPT app's sidebar"),
         App("Cursor", lambda: _has("cursor", "cursor-agent") or (home / ".cursor").is_dir(),
             _cursor, FULL),
         App("Gemini CLI", lambda: _has("gemini") or (home / ".gemini/settings.json").exists(),
@@ -322,7 +325,8 @@ def apps() -> list[App]:
             _antigravity, "memory through its tools, tool calls recorded"),
         App("VS Code", lambda: _has("code") or _app_data("Code").is_dir(), _vscode, FULL),
         App("Windsurf", lambda: (home / ".codeium/windsurf").is_dir(), _windsurf, TOOLS),
-        App("Claude Desktop", lambda: _app_data("Claude").is_dir(), _claude_desktop, TOOLS),
+        App("Claude Desktop", lambda: _app_data("Claude").is_dir(), _claude_desktop,
+            TOOLS + CONTINUE + "in the + menu"),
     ]
 
 

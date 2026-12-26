@@ -2,9 +2,14 @@
 
 ## 1.0.0rc7 — unreleased
 
-Memory that comes by itself (D-058, R22) and the Continuum app (D-057, [APP.md](APP.md), R21; schema v9).
+Continue a chat in another AI app (D-059, R23, [CONTINUE-A-CHAT.md](CONTINUE-A-CHAT.md)), memory that comes by itself (D-058, R22) and the Continuum app (D-057, [APP.md](APP.md), R21; schema v9).
 
 ### Added
+- **Continue a chat anywhere:** open ChatGPT and choose "Continue a chat from Claude", or the other way round. The complete chat is loaded: messages, searches, tool results, documents, sub-agents. No copy and paste.
+  - ChatGPT's desktop app gets the entry "Continue a chat"; other apps that use MCP get the same page or the prompt `continue_chat`.
+  - A browser extension shows it on chatgpt.com, claude.ai and gemini.google.com.
+  - Chats of Claude Code, Codex, Gemini CLI, OpenCode, Cursor and VS Code are in the same list.
+- **`continuum chats`**: list, show and delete them, and `chats import` for a Claude or ChatGPT data export.
 - **Reminders:** when you write something in a chat and an earlier chat of the project surely holds something on it, Claude Code, Codex, Gemini CLI and OpenCode are told at once. On other subjects it stays silent.
 - **A search that finds:** 95.2% of the chats needed for an answer among the first five, before 37.6% (LongMemEval, held-out half; `python -m continuum_lab.recall_bench`).
 - A match that you changed later carries `replaced_by`.
@@ -18,6 +23,7 @@ Memory that comes by itself (D-058, R22) and the Continuum app (D-057, [APP.md](
 - Removing secrets took minutes on one very long unbroken string, such as a pasted base64 image, which also slowed the hooks.
 
 ### Changed
+- MCP: 25 tools (`continue_chat`, `load_chat`, `read_chat`, read-only).
 - `coding_recall` always searches every session of the project; the parameter `all_sessions` is gone, and `--all` on the command line has no effect any more.
 - `fastapi` and `uvicorn` are part of the normal installation; the extra `http` is empty and still accepted.
 - `continuum disconnect` also stops the app.
