@@ -31,6 +31,10 @@ def main(argv: list[str] | None = None) -> int:
         from continuum.coding.hooks import main as hook_main
 
         return hook_main(args[1:])
+    if args[:1] == ["carry"]:                # an app's model was changed: also without the CLI
+        from continuum.chats.carry import main as carry_main
+
+        return carry_main(args[1:])
     from continuum.interfaces.cli import main as cli_main
 
     return cli_main(args)

@@ -24,7 +24,9 @@ CLIENTS = (("claude-code", "claude-code"), ("claude", "claude"), ("codex", "code
            ("chatgpt", "chatgpt"), ("openai", "chatgpt"), ("gemini", "gemini-cli"),
            ("opencode", "opencode"), ("cursor", "cursor"), ("windsurf", "windsurf"),
            ("visual studio code", "copilot"), ("vscode", "copilot"),
-           ("antigravity", "antigravity"))
+           ("antigravity", "antigravity"), ("kilo", "kilo"), ("grok", "grok"), ("kimi", "kimi"),
+           ("qwen", "qwen"), ("droid", "droid"), ("factory", "droid"), ("crush", "crush"),
+           ("cline", "cline"), ("copilot", "copilot"))
 
 
 def app_of(client: str) -> str | None:

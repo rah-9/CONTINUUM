@@ -81,6 +81,8 @@ eval/handoff_trials/export_feature/judge.sh <project>    # judge a real model-sw
 | Real memory build on this session (1.0.0rc4) | The size guard cut each section's end, dropping the newest facts (late questions 0/4) | `test_any_overflow_is_tightened_and_the_newest_facts_survive_the_cut` |
 | Compression test audit (1.0.0rc4) | Search runs could read the test's own answer key in the journal; their 32/32 was withdrawn | `run_eval.py clean-copy` |
 | Compression test on a real session (1.0.0rc4) | The rule-based brief answered only 9 of 32 questions about a 255k-token session (a design gap, not a crash): fixed by the model-written working memory (D-048) | `eval/compression_test`, `tests/integration/test_working_memory.py` |
+| Real Claude Code, reopening a chat with another model (1.0.0rc7) | An answer longer than the part of the file that was read hid which model had answered, and the whole history was sent | `test_the_command_gives_the_state_only_when_another_model_answers` |
+| Real Kilo Code (1.0.0rc7) | One answer longer than the limit left no room for a state, and the whole history was sent | `test_the_limit_holds_for_every_kind_of_chat` |
 | Real handoff trial (v0.7.0) | Every `continuum` in paths and commands was redacted, because the default DB password is that dictionary word | `test_dictionary_word_url_passwords_never_corrupt_ordinary_text` |
 | Real handoff trial (v0.7.0) | Decision reasons and next steps were clipped at 300 characters, so the next model lost the *why* | `test_b4_decision_reasons_and_next_steps_reach_the_next_model_whole` |
 | Real handoff trial (v0.7.0) | The commit id was part of the fingerprint, so every commit flagged verified work as needing re-verification | `test_committing_or_staging_identical_content_keeps_the_fingerprint` |
@@ -89,7 +91,12 @@ eval/handoff_trials/export_feature/judge.sh <project>    # judge a real model-sw
 | Core audit (v0.6.2) | Transient verifier error treated as drift (run failed); one process re-entered a live lease; DNS rebinding; orphan run on a bad model alias; raw tracebacks from config/MCP/CLI; zero registry cost recorded as $0; secrets in rejection reasons; malformed provider responses; unvalidated blob refs | `tests/integration/test_core_hardening.py` (K1–K9) |
 | Full-codebase audit (v0.6.1) | 23 coding-layer issues: fail-open git fingerprint, diff drivers, no-HEAD staged changes, orphan sessions, closed-session check runs, `human:` spoofing, brief forging, schema downgrade, migration race, CLI `--`, rename parsing and others | `tests/integration/test_coding_hardening.py` (H1–H21) |
 
-## Latest results (2026-11-03, v1.0.0rc5)
+## Latest results (2026-12-26, v1.0.0rc7, D-060 to D-062)
+
+- ruff clean, `mypy --strict` clean. **780 passed**, 5 live tests skipped (opt-in), on Linux with PostgreSQL 16.
+- Real programs on Linux with a stand-in for the AI service: which ones, and their versions, in [CODING-AGENTS.md](CODING-AGENTS.md). Changing the model: numbers in D-060. No live model, macOS or Windows run for this version.
+
+## Earlier results (2026-11-03, v1.0.0rc5)
 
 - `make check`: ruff clean, `mypy --strict` clean. **536 passed**, 5 live tests skipped (opt-in). The session digest is tested for determinism, budget (a property test over random journals), quoting only journal text, keeping every user request and decision, and covering the whole session; the OpenAI-compatible client against a local server, including a rate limit that never shows the key.
 - Session digest on the 255k-token session: offline coverage 20/32 at 24k characters, equal to the model-written memory ([`eval/compression_test/RESULTS.md`](../eval/compression_test/RESULTS.md)).

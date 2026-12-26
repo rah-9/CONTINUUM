@@ -23,7 +23,8 @@ That is all. There is nothing to choose and nothing to repeat per project. `conn
 2. **sets up the memory**: a small model (about 30 MB) that runs on your computer and
    organises the memory by topic. No AI service, no key, no cost;
 3. **connects every AI app it finds**: ChatGPT's desktop app and Codex, Claude Code, Claude
-   Desktop, Cursor, Gemini CLI, OpenCode, Antigravity, VS Code (Copilot) and Windsurf;
+   Desktop, Cursor, Gemini CLI, OpenCode, Antigravity, VS Code, GitHub Copilot CLI, Grok Build,
+   Kimi Code, Qwen Code, Kilo Code, Factory Droid, Crush, Cline, Windsurf, Mistral Vibe, Amp and Kiro;
 4. **prepares the browser** (Chrome, Edge, Brave, Chromium, Vivaldi) for the extension that shows
    "Continue a chat from ..." on chatgpt.com, claude.ai and gemini.google.com.
 
@@ -42,6 +43,10 @@ approving Continuum's hooks in Codex (open Codex, type `/hooks`). Tell them.
 **Continue a chat in another app.** Finish a chat in Claude, open ChatGPT, choose "Continue a chat
 from Claude", pick the chat. All of it is there. The other way round is the same. Where the option
 is in each app, and what is kept: [docs/CONTINUE-A-CHAT.md](docs/CONTINUE-A-CHAT.md).
+
+**Change the model inside a chat.** Just pick it. In Claude Code, OpenCode and Kilo Code the new model gets the
+state of the chat instead of reading the whole history again. In other agents: pick it in a new chat.
+Every agent, skills and the cloud: [docs/CODING-AGENTS.md](docs/CODING-AGENTS.md).
 
 **Work in a project.** Restart the apps that were open. Then work as usual. Open another app or
 model in the same project and it already knows what you asked, what was done and what is left.

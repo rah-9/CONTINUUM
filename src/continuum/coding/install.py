@@ -77,6 +77,9 @@ APP_HOOKS: dict[str, dict[str, Any]] = {
         "extra": {},
     },
 }
+# Grok Build, Kimi Code, Qwen Code and Factory Droid took over Claude Code's hooks
+COMPATIBLE_HOOKS = {**APP_HOOKS["claude"], "events": tuple(
+    e for e in CLAUDE_HOOK_EVENTS if e != "PostCompact")}
 CURSOR_EVENTS = ("sessionStart", "beforeSubmitPrompt", "preToolUse", "postToolUse",
                  "postToolUseFailure", "subagentStop", "preCompact", "afterAgentResponse",
                  "stop", "sessionEnd")

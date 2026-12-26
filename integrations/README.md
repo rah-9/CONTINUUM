@@ -73,11 +73,21 @@ agent shows the user the exact `continuum resolve …` command instead.
 | Codex | `~/.codex/hooks.json`, `~/.codex/config.toml` | real app 0.180: receives and records (hooks must be trusted once with `/hooks`) |
 | Gemini CLI | `~/.gemini/settings.json` | real app 0.74: receives and records |
 | OpenCode | `~/.config/opencode/plugins/continuum.js` | real app 1.19: receives, records and refuses |
+| Claude Code, model change | `~/.claude/skills/continuum-model-change/` (a plugin) | real app 2.1.358, terminal and the interface the desktop app uses |
+| Grok Build | `~/.grok/hooks/continuum.json`, `~/.grok/rules/continuum.md`, `~/.grok/config.toml` | real app 1.0.116: receives (first tool call) and records |
+| Kimi Code | `~/.kimi-code/config.toml` (hooks), `~/.kimi-code/mcp.json` | real app 2.9.1: receives and records |
+| Qwen Code | `~/.qwen/settings.json` | real app 0.32: receives and records |
+| Kilo Code | `~/.config/kilo/plugin/continuum.js` | real app 7.11: receives, records, changes the model |
+| GitHub Copilot CLI | `~/.copilot/hooks/continuum.json`, `~/.copilot/mcp-config.json` | real app 1.0.129: receives (first tool call) and records |
+| Factory Droid | `~/.factory/settings.json`, `~/.factory/mcp.json` | real app 1.42: receives and records |
+| Crush | `~/.config/crush/crush.json` | real app 1.2.1: receives (first tool call) and records |
+| Cline | `~/.cline/data/settings/cline_mcp_settings.json`, `~/.cline/rules/continuum.md` | real app 3.0.77: gets the tools and the rule; no recording |
+| Mistral Vibe, Amp, Kiro | their MCP configuration | configuration only; no recording |
 | Cursor | `~/.cursor/hooks.json`, `~/.cursor/mcp.json` | documented formats only. Users report that Cursor sometimes drops the brief from its start hook; the agent then gets it from `coding_resume` |
 | VS Code (Copilot) | `mcp.json` in the user profile, `~/.copilot/hooks/continuum.json` | documented formats only |
 | Antigravity | `~/.gemini/config/mcp_config.json`, `hooks.json`, a short rule in `~/.gemini/GEMINI.md` | formats from a community manual that cites the official page. No brief at chat start: the rule tells the agent to call `coding_resume` |
 | Windsurf, Claude Desktop | their MCP configuration | configuration only; no recording |
-| Any other MCP client (Cline, JetBrains, Zed, ...) | add a stdio server yourself: command `continuum`, argument `mcp` | |
+| Any other MCP client (JetBrains, Zed, Goose, ...) | add a stdio server yourself: command `continuum`, argument `mcp` | |
 | Chats in a browser | nothing: `continuum handoff`, then paste | |
 
 "Real app" tests ran on Linux against a stand-in for the vendor's AI service (D-056).

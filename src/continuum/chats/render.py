@@ -2,8 +2,8 @@
 # Copyright (c) 2026 the Continuum copyright holder. All rights reserved.
 """Write a chat as the text the next AI reads.
 
-Everything is included. Only when a chat does not fit is something shortened, in this
-order: long tool results, then the oldest steps; and the text says exactly what was
+Everything is included. Only when a chat does not fit is something shortened: first long tool
+results, then the older part is condensed (``condense``); and the text says exactly what was
 shortened. The words of the person and the assistant are never shortened before that.
 """
 
@@ -14,10 +14,11 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
+from continuum.chats.condense import condense, used
 from continuum.chats.model import APPS, Chat, Item
 
 FULL = 1 << 40
-STEPS = (FULL, 8000, 2000, 500, 160)         # how much of each tool call is kept, in turn
+STEPS = (FULL, 8000, 2000, 500)         # how much of each tool call is kept, in turn
 _TICKS = re.compile(r"`{3,}")
 
 INTRO = """\
@@ -102,11 +103,12 @@ def _restore(parts: list[str], whole: list[str], room: int) -> None:
         parts[i] = whole[i]
 
 
-def render(chat: Chat, limit: int = FULL, *, frame: bool = True) -> Text:
-    app = APPS.get(chat.head.app, chat.head.app)
+def render(chat: Chat, limit: int = FULL, *, frame: bool = True, app: str = "") -> Text:
+    app = app or APPS.get(chat.head.app, chat.head.app)
     title = f' called "{chat.head.title}"' if chat.head.title else ""
     intro, outro = INTRO.format(app=app, title=title), OUTRO
-    room = limit - len(intro) - len(outro) - 400 if frame else limit
+    tools = used(chat.items) if frame else ""
+    room = limit - len(intro) - len(outro) - len(tools) - 400 if frame else limit
     parts: list[str] = []
     note = ""
     for keep in STEPS:
@@ -118,16 +120,10 @@ def render(chat: Chat, limit: int = FULL, *, frame: bool = True) -> Text:
                 _restore(parts, list(_steps(chat.items, app, FULL)), room)
             break
     else:
-        total, size, kept = len(parts), 0, []
-        for part in reversed(parts):
-            if size + len(part) + 2 > room:
-                break
-            kept.append(part)
-            size += len(part) + 2
-        parts = kept[::-1] or [_cut(parts[-1], max(room, 100))]
-        note = (f"The chat is very long: its first {total - len(parts)} of {total} steps were "
-                "left out, and long tool results were shortened.")
+        body, note = condense(chat.items, app, room, lambda items, keep: list(
+            _steps(items, app, keep)))
+        parts = [body]
     body = "\n\n".join(parts)
     if frame:
-        body = "\n\n".join(p for p in (intro, note, "---", body, "---", outro) if p)
+        body = "\n\n".join(p for p in (intro, note, tools, "---", body, "---", outro) if p)
     return Text(body, not note, note)

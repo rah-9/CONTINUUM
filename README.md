@@ -1,9 +1,10 @@
 # Continuum
 
-Continuum keeps an AI agent's work **outside the chat**, so you can switch models, versions, vendors or chats without losing it and without paying for the work twice. Version **1.0.0rc7**. It does four things:
+Continuum keeps an AI agent's work **outside the chat**, so you can switch models, versions, vendors or chats without losing it and without paying for the work twice. Version **1.0.0rc7**. It does five things:
 
 1. **Continue a chat anywhere.** Finish a chat in Claude, open ChatGPT, and choose "Continue a chat from Claude": the whole chat is there, with its searches, documents, tool results and sub-agents. No copy and paste, both ways, and also with Gemini, Claude Code, Codex, Cursor and the others. [How](docs/CONTINUE-A-CHAT.md).
-2. **Coding continuity.** Switch from Opus 4.8 to Opus 5.5, from GPT-5.6 to GPT-6.1, from Claude Code to Codex, or from your laptop to a cloud container, mid-task. The next model gets:
+2. **Change the model inside a chat.** A newer model comes out and you pick it: it gets the state of the chat (about 20,000 tokens, your own messages word for word) instead of reading the whole history again. By itself, in Claude Code, OpenCode and Kilo Code. [All agents](docs/CODING-AGENTS.md).
+3. **Coding continuity.** Switch from Opus 4.8 to Opus 5.5, from GPT-5.6 to GPT-6.1, from Claude Code to Codex, or from your laptop to a cloud container, mid-task. The next model gets:
    - **what you asked**, in your own words, from every earlier chat and app, including what you pasted (errors, diffs, tables, logs, understood by type) and your screenshots. Messages you rewound or edited away are not treated as current
    - **what the previous agent did**: every tool call, MCP call, skill and subagent, with its result and the files it changed
    - what is **proven** done (checks that passed on the current code)
@@ -13,9 +14,9 @@ Continuum keeps an AI agent's work **outside the chat**, so you can switch model
 
    And when you ask something an earlier chat already settled, the next model is told at once, without having to search.
 
-   It does not need to re-read the codebase. This works even if the previous agent never used Continuum and its chat ended without warning, because your app's hooks (Claude Code, Codex, Gemini CLI, Cursor, OpenCode, VS Code) record the conversation and every tool call. If a push, deploy or other external action lost its result, new external actions are **blocked until a person checks**, so nothing is done twice.
-3. **Runtime continuity.** Long-running agent tasks keep their verified milestones and a ledger of external effects. After a crash, timeout or model switch, valid work is reused, and an uncertain side effect is reconciled **before** any new write. Nothing is sent twice.
-4. **The app** (`continuum app`). One place for everyday work with the AI apps you already have: one box for questions and work, with steps, schedules and search when you need them. When one app reaches its usage limit, the next carries on. An agent never pushes, publishes or sends by itself: you allow the exact command, and Continuum runs it once. More: [`docs/APP.md`](docs/APP.md).
+   It does not need to re-read the codebase. This works even if the previous agent never used Continuum and its chat ended without warning, because your app's hooks (Claude Code, Codex, Gemini CLI, Cursor, OpenCode, VS Code, Grok Build, Kimi Code and others) record the conversation and every tool call. If a push, deploy or other external action lost its result, new external actions are **blocked until a person checks**, so nothing is done twice.
+4. **Runtime continuity.** Long-running agent tasks keep their verified milestones and a ledger of external effects. After a crash, timeout or model switch, valid work is reused, and an uncertain side effect is reconciled **before** any new write. Nothing is sent twice.
+5. **The app** (`continuum app`). One place for everyday work with the AI apps you already have: one box for questions and work, with steps, schedules and search when you need them. When one app reaches its usage limit, the next carries on. An agent never pushes, publishes or sends by itself: you allow the exact command, and Continuum runs it once. More: [`docs/APP.md`](docs/APP.md).
 
 Continuum's default memory uses **no LLM**. Memory is your own words (captured by your app's hooks), what the agent did (recorded by the app, file changes observed by Continuum), what the working agent records (decisions, next steps) and facts Continuum observes (git, check results). Plain code assembles them, so there is no extra model cost. The algorithm and its scenario matrix: [`docs/MEMORY-ALGORITHM.md`](docs/MEMORY-ALGORITHM.md).
 
@@ -297,7 +298,7 @@ These invariants hold everywhere (`AGENTS.md`):
 
 | | |
 |---|---|
-| **Apps** | `continuum connect` wires Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Antigravity, VS Code, Windsurf and Claude Desktop. Any other MCP client: a stdio server with command `continuum`, argument `mcp`. How each was tested: [`integrations/README.md`](integrations/README.md) |
+| **Apps** | `continuum connect` wires Claude Code, Codex and the ChatGPT desktop app, Cursor, Gemini CLI, OpenCode, Antigravity, VS Code, GitHub Copilot CLI, Grok Build, Kimi Code, Qwen Code, Kilo Code, Factory Droid, Crush, Cline, Windsurf, Mistral Vibe, Amp, Kiro and Claude Desktop ([what works where](docs/CODING-AGENTS.md)). Any other MCP client: a stdio server with command `continuum`, argument `mcp`. How each was tested: [`integrations/README.md`](integrations/README.md) |
 | **Chats in a browser** (ChatGPT, Gemini, ...) | the browser extension offers "Continue a chat from ..." at the message box ([how](docs/CONTINUE-A-CHAT.md)). `continuum handoff` copies a project's memory to paste |
 | **Capture** (chat and every tool call) | by the apps' own hooks. Any app with JSON hooks can call `continuum hook <app>`; others: `continuum coding import <transcript>`. Inside and outside git |
 | **Open-source and local models** | Coding continuity needs no model calls of its own, so any model works through the app that runs it (Claude Code, Codex, Gemini CLI, Cursor, or any app with JSON hooks or MCP) |
@@ -307,10 +308,10 @@ These invariants hold everywhere (`AGENTS.md`):
 | **Cloud** | `integrations/cloud/setup.sh` installs through `uv tool` with its own Python 3.12 (PEP 668-safe). Point `CONTINUUM_DATABASE_URL` at a hosted PostgreSQL so sessions outlive containers |
 | **Launch directory** | state lives in `~/.continuum`, never in the directory an IDE starts the server in |
 
-The 25 MCP tools are:
+The 26 MCP tools are:
 - **tasks:** `list_tasks`, `run_task`, `resume_run`, `cancel_run`, `get_status`, `inspect_run`, `pending_decisions`, `list_runs`
 - **coding:** `coding_resume`, `coding_start`, `coding_brief`, `coding_add_task`, `coding_set_task_status`, `coding_complete_task`, `coding_note`, `coding_checkpoint`, `coding_run_check`, `coding_recall`, `coding_show`, `coding_view_image`, `coding_sessions`, `coding_close`
-- **chats from other apps:** `continue_chat`, `load_chat`, `read_chat` (read-only)
+- **chats and skills from other apps:** `continue_chat`, `load_chat`, `read_chat`, `use_skill` (read-only)
 
 ## Configuration
 

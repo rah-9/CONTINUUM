@@ -282,8 +282,12 @@ def test_a_long_chat_keeps_every_word_and_says_what_was_shortened(home):
                for n in range(60))
     assert ("row 59 " * 899 + "row 59") in found.text                # the newest is complete
     tiny = render(chat, 6000)
-    assert len(tiny.text) <= 6000 and "steps were left out" in tiny.text
-    assert "answer 59" in tiny.text and "question 0\n" not in tiny.text
+    assert len(tiny.text) <= 6000 and "condensed" in tiny.text
+    # even then, everything that was asked and answered
+    assert all(f"question {n}\n" in tiny.text and f"answer {n}" in tiny.text for n in range(60))
+    least = render(chat, 2500)
+    assert len(least.text) <= 2500 and "were left out" in least.text
+    assert "question 0\n" in least.text and "answer 59" in least.text
 
 
 def test_a_result_cannot_end_its_own_block():

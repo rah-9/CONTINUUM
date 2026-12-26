@@ -57,6 +57,7 @@ _INJECTED_BLOCK = re.compile(
 _INJECTED_PREFIXES = ("Caveat: The messages below were generated",
                       "# AGENTS.md instructions", "[Request interrupted by user",
                       "This session is being continued from a previous conversation",
+                      "[Continuum: the model of this chat was changed]",
                       "<environment_context>", "<user_instructions>")
 
 

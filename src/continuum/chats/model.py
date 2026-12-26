@@ -14,8 +14,9 @@ APPS = {
     "claude": "Claude", "chatgpt": "ChatGPT", "gemini": "Gemini",
     "claude-code": "Claude Code", "cowork": "Claude Cowork",
     "codex": "ChatGPT desktop / Codex", "gemini-cli": "Gemini CLI", "opencode": "OpenCode",
-    "cursor": "Cursor", "copilot": "VS Code", "antigravity": "Antigravity",
-    "windsurf": "Windsurf",
+    "cursor": "Cursor", "copilot": "GitHub Copilot", "antigravity": "Antigravity",
+    "windsurf": "Windsurf", "kilo": "Kilo Code", "grok": "Grok Build", "kimi": "Kimi Code",
+    "qwen": "Qwen Code", "droid": "Factory Droid", "crush": "Crush", "cline": "Cline",
 }
 
 Kind = Literal["user", "assistant", "tool", "agent"]

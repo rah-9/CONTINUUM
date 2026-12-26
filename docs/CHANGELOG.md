@@ -2,9 +2,12 @@
 
 ## 1.0.0rc7 — unreleased
 
-Continue a chat in another AI app (D-059, R23, [CONTINUE-A-CHAT.md](CONTINUE-A-CHAT.md)), memory that comes by itself (D-058, R22) and the Continuum app (D-057, [APP.md](APP.md), R21; schema v9).
+Change the model inside a chat, and every coding agent (D-060 to D-062, R24, R25, [CODING-AGENTS.md](CODING-AGENTS.md)). Continue a chat in another AI app (D-059, R23, [CONTINUE-A-CHAT.md](CONTINUE-A-CHAT.md)), memory that comes by itself (D-058, R22) and the Continuum app (D-057, [APP.md](APP.md), R21; schema v9).
 
 ### Added
+- **Change the model inside a chat** without the new model reading everything again: in Claude Code, OpenCode and Kilo Code it gets the chat's state instead of the history, by itself. Your own messages stay whole.
+- **More coding agents:** Grok Build, Kimi Code, Qwen Code, Kilo Code, GitHub Copilot CLI, Factory Droid, Crush and Cline; Mistral Vibe, Amp and Kiro through their tools. The chats of the first eight can be continued anywhere.
+- **`use_skill`:** a skill installed in one app can be used in every app. A continued chat names the skills, connectors and sub-agents it used.
 - **Continue a chat anywhere:** open ChatGPT and choose "Continue a chat from Claude", or the other way round. The complete chat is loaded: messages, searches, tool results, documents, sub-agents. No copy and paste.
   - ChatGPT's desktop app gets the entry "Continue a chat"; other apps that use MCP get the same page or the prompt `continue_chat`.
   - A browser extension shows it on chatgpt.com, claude.ai and gemini.google.com.
@@ -19,11 +22,12 @@ Continue a chat in another AI app (D-059, R23, [CONTINUE-A-CHAT.md](CONTINUE-A-C
 - **Done means checked:** a step with a check is finished only when Continuum saw it succeed.
 
 ### Fixed
+- A chat too long for the next app lost its oldest steps, and with them your first requirements. Now its older part is condensed and your words stay.
 - Search did not cover subagents' reports or how an unknown result was settled.
 - Removing secrets took minutes on one very long unbroken string, such as a pasted base64 image, which also slowed the hooks.
 
 ### Changed
-- MCP: 25 tools (`continue_chat`, `load_chat`, `read_chat`, read-only).
+- MCP: 26 tools (`continue_chat`, `load_chat`, `read_chat`, `use_skill`, read-only).
 - `coding_recall` always searches every session of the project; the parameter `all_sessions` is gone, and `--all` on the command line has no effect any more.
 - `fastapi` and `uvicorn` are part of the normal installation; the extra `http` is empty and still accepted.
 - `continuum disconnect` also stops the app.

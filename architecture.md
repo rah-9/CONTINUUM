@@ -531,7 +531,18 @@ several people one database with separate memories, using PostgreSQL roles and r
 
 More: [`docs/CONTINUE-A-CHAT.md`](docs/CONTINUE-A-CHAT.md), `docs/02-ARCHITECTURE-AND-FLOWS.md` §11.
 
-### 6.10 Workflow C: the app (`continuum app`)
+### 6.10 Changing the model inside a chat
+
+1. Claude Code raises `PostModelSwitch`; `claude_plugin.js` starts `continuum carry` with the chat's file.
+   `entry.py` sends that straight to `chats/carry.py`: no database, no model.
+2. `condense.py` writes the state from the complete chat; secrets are removed.
+3. The plugin asks Claude Code to compact and answers that compaction itself, with the state. The next
+   request carries the state and the person's message.
+4. OpenCode and Kilo Code: `opencode_plugin.js` replaces the history in each request instead.
+
+More: [`docs/CODING-AGENTS.md`](docs/CODING-AGENTS.md), `docs/02-ARCHITECTURE-AND-FLOWS.md` §12.
+
+### 6.11 Workflow C: the app (`continuum app`)
 
 1. `app/launch.py` starts one background process (`Lock("app")`), which serves `app/ui` on
    `127.0.0.1` and runs `app/worker.py` in a thread. The browser gets the key once, as a cookie.
@@ -702,11 +713,12 @@ All of them call the same `Continuum` class in `interfaces/sdk.py`.
 **HTTP** (`127.0.0.1` only; non-loopback `Host` or `Origin` headers are refused): `POST /runs`,
 `GET /runs/{id}`, `GET /runs/{id}/trace`, `POST /runs/{id}/resume`, `POST /runs/{id}/actions/{action_id}/resolve`.
 
-**MCP over stdio, 25 tools**
+**MCP over stdio, 26 tools**
 
 - 8 for runs: `list_tasks`, `run_task`, `resume_run`, `cancel_run`, `get_status`, `inspect_run`, `pending_decisions`, `list_runs`
 - 14 for coding: `coding_resume`, `coding_start`, `coding_brief`, `coding_add_task`, `coding_set_task_status`, `coding_complete_task`, `coding_note`, `coding_checkpoint`, `coding_run_check`, `coding_recall`, `coding_show`, `coding_view_image`, `coding_sessions`, `coding_close`
 - 3 for chats from other apps, read-only: `continue_chat` (with a page and an entry in ChatGPT's sidebar), `load_chat`, `read_chat`; also the prompt `continue_chat`
+- 1 for skills: `use_skill` reads a skill installed in any app; it runs nothing
 
 Approving, confirming, registering checks, resolving unknown calls and erasing are deliberately absent.
 
@@ -820,7 +832,7 @@ Every file tracked by git when this was written is listed here.
 | `src/continuum/interfaces/registry.py` | Loads `config/tasks/*.yaml` and `models.yaml`; a broken task file is reported, not fatal |
 | `src/continuum/interfaces/loopback.py` | Refuses requests that do not come from this computer; used by both servers |
 | `src/continuum/interfaces/http_api.py` | Loopback FastAPI app |
-| `src/continuum/interfaces/mcp_facade.py` | The 25 MCP tools, the page and prompt "Continue a chat", and the instructions given to agents |
+| `src/continuum/interfaces/mcp_facade.py` | The 26 MCP tools, the page and prompt "Continue a chat", and the instructions given to agents |
 
 **`src/continuum/chats`: continue a chat in another AI app**
 
@@ -828,7 +840,11 @@ Every file tracked by git when this was written is listed here.
 |---|---|
 | `src/continuum/chats/__init__.py` | What the package does |
 | `src/continuum/chats/model.py` | One shape for a chat from any app; the apps' names |
-| `src/continuum/chats/local.py` | Reads the files of Claude Code, Cowork, Codex, Gemini CLI and OpenCode, with sub-agents |
+| `src/continuum/chats/local.py` | Reads the files of Claude Code, Cowork, Codex, Gemini CLI, OpenCode and Kilo Code, with sub-agents |
+| `src/continuum/chats/agents.py` | The same for Grok Build, Kimi Code, Qwen Code, Copilot CLI, Factory Droid, Crush and Cline |
+| `src/continuum/chats/files.py` | What all these readers share |
+| `src/continuum/chats/condense.py` | The state of a long chat in a small space, without a model (D-060) |
+| `src/continuum/chats/carry.py` | `continuum carry`: the state for a new model inside a chat, called by our plugins |
 | `src/continuum/chats/web.py` | Reads the data of claude.ai and chatgpt.com, adds what is newer on the page, keeps private files, imports data exports |
 | `src/continuum/chats/journal.py` | Chats of apps only the hooks see, from the journal |
 | `src/continuum/chats/library.py` | The list of all chats, and loading one |
@@ -879,8 +895,10 @@ Every file tracked by git when this was written is listed here.
 | `src/continuum/coding/media.py` | Finds, measures and labels images and documents |
 | `src/continuum/coding/runner.py` | Runs a registered check: no shell, timeout, kills the process tree, hides `CONTINUUM_*` variables |
 | `src/continuum/coding/access.py` | Operator commands for several people on one database |
-| `src/continuum/coding/connect.py` | User-level wiring of nine apps, and its exact removal |
-| `src/continuum/coding/opencode_plugin.js` | The OpenCode plugin that `connect` installs |
+| `src/continuum/coding/connect.py` | User-level wiring of twenty apps, and its exact removal |
+| `src/continuum/coding/opencode_plugin.js` | The plugin for OpenCode and Kilo Code that `connect` installs |
+| `src/continuum/coding/claude_plugin.js` | The Claude Code plugin that gives a new model the state instead of the history |
+| `src/continuum/coding/skills.py` | Finds the skills of every app, for the tool `use_skill` |
 | `src/continuum/coding/install.py` | Project setup and teardown; the hook definitions `connect` reuses |
 | `src/continuum/coding/agent_rules.md` | The rules text that setup installs; identical to `integrations/AGENT_RULES.md` (tested) |
 
@@ -974,7 +992,7 @@ All 17 use `continuum_lab.registry:lab_task` with fake models, so they run local
 | `docs/06-DEV-WORKFLOW.md` | How to develop, and required test layers |
 | `docs/07-EVAL-PLAN.md` | Hypotheses, faults, metrics |
 | `docs/MEMORY-ALGORITHM.md`, `docs/MEMORY-QUALITY.md` | How part B remembers, and how well |
-| `docs/CODING-HANDOFF.md`, `docs/MODEL-SWITCHING.md`, `docs/OPERATIONS.md`, `docs/UPGRADING.md` | User guides |
+| `docs/CODING-AGENTS.md`, `docs/CODING-HANDOFF.md`, `docs/MODEL-SWITCHING.md`, `docs/OPERATIONS.md`, `docs/UPGRADING.md` | User guides |
 | `docs/CONTINUE-A-CHAT.md` | Continue a chat in another AI app: where the option is, what comes along, privacy, limits |
 | `docs/APP.md` | The app: how work runs, guarantees, limits |
 | `docs/HANDOFF-TRIALS.md`, `docs/VERIFICATION.md`, `docs/lab-reports/2026-10-13-safety-fake-adapter.md` | Results |
@@ -998,6 +1016,8 @@ All 17 use `continuum_lab.registry:lab_task` with fake models, so they run local
 | `tests/unit/test_memory.py`, `tests/unit/test_segments.py`, `tests/unit/test_digest.py`, `tests/unit/test_embed.py` | Memory selection, paste recognition, digest and topics |
 | `tests/unit/test_redaction_speed.py` | Removing secrets stays fast on very long strings |
 | `tests/unit/test_transcript.py`, `tests/unit/test_redaction.py`, `tests/unit/test_repo_observer.py`, `tests/unit/test_push_reconcile.py` | Transcripts, secrets, fingerprints, push proof |
+| `tests/unit/test_model_change.py` | The state of a chat, its limits, and both plugins against stand-ins for the apps |
+| `tests/unit/test_agent_chats.py` | The chats and tools of eight more agents; skills from every app |
 | `tests/unit/test_connect.py` | Connecting and disconnecting every app, broken files, duplicates, the OpenCode plugin |
 | `tests/unit/test_install.py`, `tests/unit/test_integrations.py` | Setup and teardown; shipped configurations; `INSTALL.md` commands exist |
 | `tests/unit/test_docs_sync.py`, `tests/unit/test_license.py`, `tests/unit/test_traceability.py` | Schema copy in docs, licence headers, one version everywhere, requirement coverage |

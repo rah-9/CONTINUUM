@@ -23,7 +23,7 @@ EXPECTED_TOOLS = {"list_tasks", "run_task", "resume_run", "cancel_run", "get_sta
                   "coding_set_task_status", "coding_complete_task", "coding_note",
                   "coding_checkpoint", "coding_run_check", "coding_sessions", "coding_close",
                   "coding_recall", "coding_show", "coding_view_image",
-                  "continue_chat", "load_chat", "read_chat"}
+                  "continue_chat", "load_chat", "read_chat", "use_skill"}
 
 
 @pytest.fixture

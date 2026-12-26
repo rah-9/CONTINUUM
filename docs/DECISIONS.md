@@ -866,6 +866,71 @@ through the prompt into the real Claude Code, with a stand-in for the AI service
 the real claude.ai, chatgpt.com and gemini.google.com pages, the ChatGPT and Claude desktop apps,
 macOS and Windows. The web pages' formats are not documented and can change.
 
+## D-060 — A new model inside a chat gets its state, not its history
+
+**Question.** The person changes the model in a long chat, for example because a newer one came out. The app
+then sends the whole history to a model that has none of it cached. How can the new model go on at once?
+
+**Research (2026-12-26).**
+
+| Finding | Source | What follows |
+|---|---|---|
+| "Each model has its own cache": after `/model` the next request reads the entire history with no cache hits | [Claude Code, prompt caching](https://code.claude.com/docs/en/prompt-caching) | It cannot be avoided that the new model reads something. It can be avoided that this is everything |
+| Over 58,000 runs per model family on SWE-bench Verified: after a change to a stronger model, the full history costs 2.2 times more per step than a compacted state (GPT: 1.6) and recovers less quality (47% against 60%; GPT 36% against 40%). After a change to a weaker model both are about equal. Dropping everything is worst | [The Handoff Tax](https://arxiv.org/abs/2608.24358) | A compacted state is not a compromise. It is at least as good, and cheaper |
+| Requirements are revealed over many turns, and losing one breaks the task | the same, and D-046, D-058 | The person's own words come first and whole |
+| Claude Code plugins can answer a compaction with their own text, without a model call. It has events before and after a model change | [hooks](https://code.claude.com/docs/en/hooks), the types of version 2.1.358 | Possible by an official way, in the terminal and the desktop app |
+| OpenCode's plugins may rewrite the messages of a request; Kilo Code runs the same plugins | the source code of both | Possible there too |
+| Codex, Gemini CLI, Cursor, Grok Build, Kimi Code and the others have no such place that keeps the chat intact | their documentation or source code | There: a new chat, which starts with the memory |
+
+**Decision.**
+- **`chats/condense.py` writes the state,** without a model: the person's words whole, the newest steps complete
+  up to half of the room (less before a word of the person is cut), then what was done and what came out of it.
+  The same chat gives the same text, so the new model can cache it.
+- **Always from the complete chat.** A summary of a summary loses more each time.
+- **Automatic,** between two answers, only from about 40,000 tokens on, and never for an app's own
+  short-lived fallback to another model. The person's own `/compact` is not touched.
+- **On any failure nothing is replaced** and the app sends its history as it would without Continuum.
+- **The same writer is used when a chat does not fit the next app** (D-059). Before, the oldest steps were
+  left out, and with them the person's first requirements.
+- Claude Code skips such plugins for Team and Enterprise accounts. That is the organisation's rule; we do not
+  work around it.
+
+**Measured.** The chat in which this was built: 5.5 million characters became 79,000 with every message of the
+person whole, in 0.2 s. In the real Claude Code 2.1.358, with a stand-in for the AI service: 229,000 characters
+of history became 62,000 at the change, and 290,000 became 81,000 when the chat was reopened with another
+model. OpenCode and Kilo Code: over 200,000 became about 60,000. **Not measured:** how well a paid model
+works on from this state; the numbers above on quality are the paper's, for its own kind of compaction.
+
+## D-061 — Every coding agent that lets us
+
+**Question.** Which agents, beyond the nine of D-056, and how?
+
+**Decision.** Grok Build, Kimi Code, Qwen Code, Kilo Code, GitHub Copilot CLI, Factory Droid, Crush and Cline get the
+full treatment that each allows; Mistral Vibe, Amp and Kiro get the tools. Each was run for real where a program
+could be had, because documentation and program differed:
+
+- Grok Build, Crush and Copilot CLI run a hook at the start of a chat but do not show its text to the model.
+  They do show it beside a tool call. The memory therefore comes with the first tool call there.
+- Grok Build also runs the hooks of Claude Code and Cursor. Its own hook reports then, and the others stay silent.
+- Four of them took over Claude Code's hook format, with small differences in the field names (`activity.py`).
+- Their chat files all differ (`chats/agents.py`). An unknown record is skipped; an unknown version hides
+  only that app's chats.
+
+**Consequence.** These files are internal to each app and can change. [CODING-AGENTS.md](CODING-AGENTS.md) names the
+versions that were tried.
+
+## D-062 — One place for the skills of all apps
+
+**Question.** Skills, plugins and connectors belong to the app they were installed in. How do they come along?
+
+**Decision.** One read-only MCP tool, `use_skill`. It lists the skills in the folders where the apps themselves look and
+returns one with its folder. Nothing is copied into another app, so there is nothing to keep in step or to
+remove. A continued chat names the skills, connectors and sub-agents it used.
+
+Connectors are named but not copied: their settings hold keys and sign-ins, and giving an app access to an
+outside service is the person's decision. **Alternative rejected:** writing every skill into every app. It changes what
+each app does without being asked, and leaves copies that go out of date.
+
 ---
 
 _Continuum is proprietary and confidential. © 2026 the Continuum copyright holder. All rights reserved. See [LICENSE](../LICENSE)._

@@ -55,6 +55,7 @@ packages = ["src/continuum", "eval/continuum_lab"]
 [tool.hatch.build.targets.wheel.force-include]
 "src/continuum/core/schema.sql" = "continuum/core/schema.sql"
 "src/continuum/coding/agent_rules.md" = "continuum/coding/agent_rules.md"
+"src/continuum/coding/claude_plugin.js" = "continuum/coding/claude_plugin.js"
 "src/continuum/coding/opencode_plugin.js" = "continuum/coding/opencode_plugin.js"
 
 [tool.hatch.build]

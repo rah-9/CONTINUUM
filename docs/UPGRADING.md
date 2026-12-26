@@ -20,7 +20,7 @@ Continuum on the same database reports `schema_too_new`, so update every compute
 With one database and several people, run `continuum admin grant ROLE` again for each, so that they
 can use the app.
 
-Run `continuum connect` again: Gemini CLI gets one more hook and OpenCode a new plugin file. Codex
+Run `continuum connect` again: Claude Code gets the plugin for changing the model, newly supported agents are wired, Gemini CLI gets one more hook and OpenCode a new plugin file. Codex
 asks once more to trust a hook if its entry changed.
 
 ## 1.0.0rc5 → 1.0.0rc6

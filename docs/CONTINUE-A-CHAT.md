@@ -30,11 +30,13 @@ versions of a message you edited away. The other app starts a new chat that has 
 does not get the old app's settings, projects or connected services.
 
 A very long chat may not fit. Then long tool results are shortened, the oldest first, and the text
-says so. Your words and the assistant's words stay complete unless even that is not enough.
+says so. If that is not enough, the older part is condensed to what you wrote, what was done and what came
+out of it. Your own words are the last thing to be shortened.
 
 ## Which chats are in the list
 
-- **Claude Code, Claude Cowork, Codex and ChatGPT desktop's local chats, Gemini CLI, OpenCode:** all on
+- **Claude Code, Claude Cowork, Codex and ChatGPT desktop's local chats, Gemini CLI, OpenCode, Kilo Code,
+  Grok Build, Kimi Code, Qwen Code, GitHub Copilot CLI, Factory Droid, Crush, Cline:** all on
   this computer, also from before Continuum was installed.
 - **Cursor, VS Code, Antigravity:** chats in git projects since `continuum connect`.
 - **claude.ai, chatgpt.com, gemini.google.com:** the chats you have opened in the browser since the

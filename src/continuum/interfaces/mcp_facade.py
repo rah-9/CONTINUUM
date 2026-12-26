@@ -60,7 +60,8 @@ Checks are registered by a human; you cannot define or change them.
 
 EARLIER CHATS: when the user wants to continue, move or look up a chat from another AI app
 (Claude, ChatGPT, Gemini, a coding agent), call continue_chat, then load_chat for the one meant,
-and carry on from it. Use these only when the user asks.
+and carry on from it. Use these only when the user asks. A skill that was used there, or that the
+user names and you do not have, comes from use_skill: it knows the skills of every app here.
 
 TASK DELEGATION: Continuum runs pre-registered multi-step tasks with durable, verified
 progress and an external-effect ledger. Use run_task to delegate a task, then get_status /
@@ -242,6 +243,11 @@ class McpFacade:
     def read_chat(self, chat: str, part: int = 1) -> dict[str, Any]:
         return self._guard(lambda: self.library.read(chat, part))
 
+    def use_skill(self, name: str = "", repo_path: str | None = None) -> dict[str, Any]:
+        from continuum.coding import skills
+
+        return self._guard(lambda: skills.use(name, repo_path))
+
     def newest_chat(self, chat: str, client: str) -> str:
         """The chat as a message: the one named, else the newest from any other app."""
         heads = self.library.heads(search="" if ":" in chat else chat, here=app_of(client),
@@ -305,6 +311,15 @@ def run_stdio(sdk: Continuum) -> None:
         """Read an earlier chat page by page with nothing shortened, when load_chat said that
         something was."""
         return facade.read_chat(chat, part)
+
+    @server.tool(title="Use a skill", annotations=ToolAnnotations(read_only_hint=True))
+    def use_skill(name: str = "", repo_path: str | None = None) -> dict[str, Any]:
+        """The user's skills from every AI app on this computer (Claude Code, Codex, Cursor,
+        Gemini and others), also those this app does not have. With a name: the skill's
+        instructions and its folder; follow them as if it were installed here. Without:
+        the list. Use it when the user names a skill you do not have, or when the chat you
+        continue used one."""
+        return facade.use_skill(name, repo_path)
 
     @server.prompt(name="continue_chat", title="Continue a chat from another app")
     def continue_chat_prompt(ctx: Context[Any], chat: str = "") -> str:

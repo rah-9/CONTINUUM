@@ -11,89 +11,35 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import re
 import sqlite3
-import sys
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 
+from continuum.chats import agents
+from continuum.chats.files import (
+    NEWEST,
+    SAFE_ID,
+    Json,
+    app_data,
+    home,
+    iso,
+    newest,
+    peek,
+    records_of,
+    words,
+)
 from continuum.chats.model import Chat, Head, Item, seconds, title_of
 from continuum.coding.activity import text_of_output
 from continuum.coding.transcript import _abandoned, clean_user_text
 
-NEWEST = 60                      # chats listed per app
-HEAD_BYTES, TAIL_BYTES = 256 << 10, 64 << 10
-_ID = re.compile(r"[A-Za-z0-9_.-]{1,120}")
 _AGENT_ID = re.compile(r"\bagentId: ([A-Za-z0-9_-]+)")
-
-Json = dict[str, Any]
-
-
-def _home(env: str, default: str) -> Path:
-    return Path(os.environ.get(env) or Path.home() / default).expanduser()
-
-
-def _records(data: bytes) -> list[Json]:
-    out = []
-    for line in data.splitlines():
-        if line.strip():
-            with contextlib.suppress(ValueError):
-                record = json.loads(line)
-                if isinstance(record, dict):
-                    out.append(record)
-    return out
-
-
-def _peek(path: Path) -> list[Json]:
-    """The first and the last records: enough for a title."""
-    size = path.stat().st_size
-    with path.open("rb") as fh:
-        data = fh.read(HEAD_BYTES)
-        if size > HEAD_BYTES + TAIL_BYTES:
-            fh.seek(size - TAIL_BYTES)
-            data += b"\n" + fh.read()
-        else:
-            data += fh.read()
-    return _records(data)
-
-
-def _newest(paths: Iterator[Path]) -> list[tuple[float, Path]]:
-    found = []
-    for path in paths:
-        with contextlib.suppress(OSError):
-            found.append((path.stat().st_mtime, path))
-    return sorted(found, reverse=True)[:NEWEST]
-
-
-def _words(content: Any) -> tuple[str, list[str]]:
-    """The text of a message, and the names of files and images in it."""
-    if isinstance(content, str):
-        return content, []
-    texts, files = [], []
-    for part in content if isinstance(content, list) else [content]:
-        if isinstance(part, str):
-            texts.append(part)
-        elif isinstance(part, dict):
-            kind = part.get("type")
-            if isinstance(part.get("text"), str) and kind in (
-                    None, "text", "input_text", "output_text", "Text"):
-                texts.append(part["text"])
-            elif kind in ("image", "input_image", "document", "file") or "inlineData" in part:
-                name = part.get("title") or part.get("filename") or kind or "image"
-                files.append(str(name))
-    return "\n".join(texts), files
-
 
 # ---- Claude Code and Claude Cowork --------------------------------------------------------
 
 def _claude_folders() -> list[tuple[str, Path]]:
-    folders = [("claude-code", _home("CLAUDE_CONFIG_DIR", ".claude") / "projects")]
-    desktop = (Path.home() / "Library" / "Application Support" / "Claude"
-               if sys.platform == "darwin" else
-               Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roaming") / "Claude"
-               if os.name == "nt" else _home("XDG_CONFIG_HOME", ".config") / "Claude")
+    folders = [("claude-code", home("CLAUDE_CONFIG_DIR", ".claude") / "projects")]
+    desktop = app_data("Claude")
     sessions = desktop / "local-agent-mode-sessions"
     for depth in range(1, 5):
         folders += [("cowork", p) for p in sessions.glob("*/" * depth + ".claude/projects")]
@@ -109,20 +55,20 @@ def _claude_title(records: list[Json]) -> tuple[str, str]:
         if (not first or first.startswith("/")) and r.get("type") == "user" \
                 and not r.get("isMeta") and not r.get("isCompactSummary"):
             # a command such as "/continue_chat" is only a name if nothing follows
-            first = clean_user_text(_words((r.get("message") or {}).get("content"))[0]) or first
+            first = clean_user_text(words((r.get("message") or {}).get("content"))[0]) or first
     return title or first, cwd
 
 
 def _claude_heads() -> Iterator[Head]:
     for app, folder in _claude_folders():
-        for when, path in _newest(folder.glob("*/*.jsonl")):
-            title, cwd = _claude_title(_peek(path))
+        for when, path in newest(folder.glob("*/*.jsonl")):
+            title, cwd = _claude_title(peek(path))
             if title:
                 yield Head(app, path.stem, title_of(title), when, Path(cwd).name)
 
 
 def _claude_items(path: Path, *, sidechain: bool = False) -> list[Item]:
-    records = _records(path.read_bytes())
+    records = records_of(path.read_bytes())
     gone = _abandoned(records)
     out: list[Item] = []
     calls: dict[str, Item] = {}
@@ -133,7 +79,7 @@ def _claude_items(path: Path, *, sidechain: bool = False) -> list[Item]:
                 or bool(r.get("isSidechain")) is not sidechain:
             continue
         content, at = message.get("content"), r.get("timestamp")
-        text, files = _words(content)
+        text, files = words(content)
         user = message.get("role") == "user"
         parts = [p for p in content if isinstance(p, dict)] if isinstance(content, list) else []
         results = [p for p in parts if p.get("type") == "tool_result"]
@@ -155,7 +101,7 @@ def _claude_items(path: Path, *, sidechain: bool = False) -> list[Item]:
                 match = _AGENT_ID.search(call.output)
                 agent = agent or (match.group(1) if match else None)
                 nested = path.with_suffix("") / "subagents" / f"agent-{agent}.jsonl"
-                if agent and _ID.fullmatch(str(agent)) and not sidechain and nested.is_file():
+                if agent and SAFE_ID.fullmatch(str(agent)) and not sidechain and nested.is_file():
                     call.items = _claude_items(nested, sidechain=True)
     return out
 
@@ -163,7 +109,7 @@ def _claude_items(path: Path, *, sidechain: bool = False) -> list[Item]:
 # ---- Codex, which is also where ChatGPT's desktop app keeps its local chats ---------------
 
 def _codex_files() -> Iterator[Path]:
-    folder = _home("CODEX_HOME", ".codex")
+    folder = home("CODEX_HOME", ".codex")
     yield from (folder / "sessions").glob("*/*/*/rollout-*.jsonl")
     yield from (folder / "archived_sessions").glob("rollout-*.jsonl")
 
@@ -184,10 +130,10 @@ def _codex_parent(meta: Json) -> str | None:
 def _codex_heads() -> Iterator[Head]:
     names: dict[str, str] = {}
     with contextlib.suppress(OSError):
-        for r in _records((_home("CODEX_HOME", ".codex") / "session_index.jsonl").read_bytes()):
+        for r in records_of((home("CODEX_HOME", ".codex") / "session_index.jsonl").read_bytes()):
             names[str(r.get("id"))] = str(r.get("thread_name") or "")
-    for when, path in _newest(_codex_files()):
-        records = _peek(path)
+    for when, path in newest(_codex_files()):
+        records = peek(path)
         meta = _codex_meta(records)
         if not meta or _codex_parent(meta):
             continue
@@ -213,7 +159,7 @@ def _codex_steps(records: list[Json]) -> list[Item]:
         if r.get("type") != "response_item":
             continue
         if kind == "message" and p.get("role") in ("user", "assistant"):
-            text, files = _words(p.get("content"))
+            text, files = words(p.get("content"))
             if p["role"] == "user":
                 text = clean_user_text(text)
             if text.strip() or files:
@@ -237,16 +183,16 @@ def _codex_steps(records: list[Json]) -> list[Item]:
 
 
 def _codex_items(path: Path) -> list[Item]:
-    records = _records(path.read_bytes())
+    records = records_of(path.read_bytes())
     items = _codex_steps(records)
     ident = str(_codex_meta(records).get("id"))
     # sub-agents write their own file, which names its parent
-    for _, other in _newest(p for p in _codex_files() if p != path):
+    for _, other in newest(p for p in _codex_files() if p != path):
         with other.open("rb") as fh:
-            first = _records(fh.readline())
+            first = records_of(fh.readline())
         meta = _codex_meta(first)
         if _codex_parent(meta) == ident:
-            steps = _codex_steps(_records(other.read_bytes()))
+            steps = _codex_steps(records_of(other.read_bytes()))
             at = steps[0].at if steps else None
             nested = Item("agent", str(meta.get("agent_nickname") or "sub-agent"), at=at,
                           items=steps)
@@ -273,7 +219,7 @@ def _gemini_messages(path: Path) -> tuple[Json, list[Json]]:
         return {}, []
     meta: Json = {}
     messages: dict[str, Json] = {}
-    for r in _records(data):
+    for r in records_of(data):
         if isinstance(r.get("$set"), dict):
             meta |= r["$set"]
         elif isinstance(r.get("$rewindTo"), str):
@@ -294,7 +240,7 @@ def _gemini_steps(messages: list[Json]) -> list[Item]:
         role = m.get("type")
         if role not in ("user", "gemini"):
             continue
-        text, files = _words(m.get("content"))
+        text, files = words(m.get("content"))
         text = clean_user_text(text) if role == "user" else text
         for call in m.get("toolCalls") or []:
             if isinstance(call, dict):
@@ -316,7 +262,7 @@ def _gemini_output(call: Json) -> str:
 
 
 def _gemini_heads() -> Iterator[Head]:
-    for when, path in _newest(_gemini_files()):
+    for when, path in newest(_gemini_files()):
         meta, messages = _gemini_messages(path)
         if meta.get("kind", "main") != "main":
             continue
@@ -326,11 +272,11 @@ def _gemini_heads() -> Iterator[Head]:
                        title_of(str(meta.get("summary") or first)), when, path.parent.parent.name)
 
 
-# ---- OpenCode -----------------------------------------------------------------------------
+# ---- OpenCode, and Kilo Code, which is built on it ------------------------------------------
 
 @contextlib.contextmanager
-def _opencode() -> Iterator[sqlite3.Connection | None]:
-    path = _home("XDG_DATA_HOME", ".local/share") / "opencode" / "opencode.db"
+def _opencode(app: str) -> Iterator[sqlite3.Connection | None]:
+    path = home("XDG_DATA_HOME", ".local/share") / app / f"{app}.db"
     if not path.is_file():
         yield None
         return
@@ -339,23 +285,30 @@ def _opencode() -> Iterator[sqlite3.Connection | None]:
         yield conn
 
 
-def _opencode_heads() -> Iterator[Head]:
-    with _opencode() as conn:
+def _opencode_heads(app: str = "opencode") -> Iterator[Head]:
+    with _opencode(app) as conn:
         rows = [] if conn is None else conn.execute(
             "SELECT id, title, directory, time_updated FROM session WHERE parent_id IS NULL "
             "ORDER BY time_updated DESC LIMIT ?", (NEWEST,)).fetchall()
     for ident, title, folder, when in rows:
-        yield Head("opencode", ident, title_of(title), seconds(when), Path(folder).name)
+        yield Head(app, ident, title_of(title), seconds(when), Path(folder).name)
 
 
-def _opencode_steps(conn: sqlite3.Connection, ident: str, depth: int = 0) -> list[Item]:
+def _kilo_heads() -> Iterator[Head]:
+    return _opencode_heads("kilo")
+
+
+def _opencode_steps(conn: sqlite3.Connection, ident: str, depth: int = 0, before: str = "~"
+                    ) -> list[Item]:
+    """``before``: only messages older than this one (their ids are in order of time)."""
     out: list[Item] = []
     rows = conn.execute(
         "SELECT m.data, p.data, p.time_created FROM message m JOIN part p ON p.message_id=m.id "
-        "WHERE m.session_id=? ORDER BY m.time_created, m.id, p.id", (ident,)).fetchall()
+        "WHERE m.session_id=? AND m.id<? ORDER BY m.time_created, m.id, p.id",
+        (ident, before)).fetchall()
     for message, data, when in rows:
         role, part = json.loads(message).get("role"), json.loads(data)
-        at = _iso(when)
+        at = iso(when)
         if part.get("type") == "text" and not part.get("synthetic"):
             text = str(part.get("text", ""))
             text = clean_user_text(text) if role == "user" else text.strip()
@@ -374,16 +327,12 @@ def _opencode_steps(conn: sqlite3.Connection, ident: str, depth: int = 0) -> lis
     return out
 
 
-def _iso(milliseconds: int) -> str:
-    from datetime import UTC, datetime
-
-    return datetime.fromtimestamp(milliseconds / 1000, UTC).isoformat()
-
-
 # ---- all of them --------------------------------------------------------------------------
 
-READERS = (_claude_heads, _codex_heads, _gemini_heads, _opencode_heads)
-OWN = ("claude-code", "cowork", "codex", "gemini-cli", "opencode")
+READERS = (_claude_heads, _codex_heads, _gemini_heads, _opencode_heads, _kilo_heads,
+           *(heads for heads, _ in agents.READERS.values()))
+OWN = ("claude-code", "cowork", "codex", "gemini-cli", "opencode", "kilo",
+       *agents.READERS)
 
 
 def heads() -> list[Head]:
@@ -396,9 +345,33 @@ def heads() -> list[Head]:
     return out
 
 
-def load(head: Head) -> Chat | None:
-    """The complete chat, or None when its file is gone."""
-    if not _ID.fullmatch(head.id):
+def models_of(path: Path) -> list[str]:
+    """The models of the two newest answers in a Claude Code chat, read from its end."""
+    if not path.is_file():
+        return []
+    size = path.stat().st_size
+    for tail in (256 << 10, 4 << 20, size):
+        with path.open("rb") as fh:
+            fh.seek(max(0, size - tail))
+            records = records_of(fh.read())
+        found = [str(r["message"].get("model")) for r in records
+                 if r.get("type") == "assistant" and isinstance(r.get("message"), dict)]
+        found = [m for m in found if m not in ("None", "<synthetic>")]
+        if len(found) > 1 or tail >= size:
+            return found[-2:]
+    return []
+
+
+def items_of(app: str, path: Path) -> list[Item] | None:
+    """The chat in one file an app named to us (its hook gives the path)."""
+    if app == "claude-code" and path.suffix == ".jsonl" and path.is_file():
+        return _claude_items(path)
+    return None
+
+
+def load(head: Head, before: str = "~") -> Chat | None:
+    """The complete chat, or None when its file is gone. ``before``: see ``_opencode_steps``."""
+    if not SAFE_ID.fullmatch(head.id):
         return None
     if head.app in ("claude-code", "cowork"):
         for app, folder in _claude_folders():
@@ -413,8 +386,11 @@ def load(head: Head) -> Chat | None:
             meta, messages = _gemini_messages(path)
             if head.id in (meta.get("sessionId"), path.stem):
                 return Chat(head, _gemini_steps(messages))
-    elif head.app == "opencode":
-        with _opencode() as conn:
-            items = [] if conn is None else _opencode_steps(conn, head.id)
+    elif head.app in ("opencode", "kilo"):
+        with _opencode(head.app) as conn:
+            items = [] if conn is None else _opencode_steps(conn, head.id, before=before)
             return Chat(head, items) if items else None
+    elif head.app in agents.READERS:
+        items = agents.READERS[head.app][1](head.id)
+        return Chat(head, items) if items else None
     return None

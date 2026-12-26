@@ -21,18 +21,21 @@ CMD = "/opt/bin/continuum"
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     """A person's home directory with every supported app in it."""
-    for var in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "COPILOT_HOME"):
+    for var in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "COPILOT_HOME", "GROK_HOME",
+                "KIMI_CODE_HOME", "CLINE_DIR", "VIBE_HOME", "GROK_SESSION_ID"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("CONTINUUM_HOME", str(tmp_path / "chome"))
     monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(connect, "_has", lambda *programs: False)
     for folder in (".claude", ".codex", ".cursor", ".gemini/antigravity",
-                   ".config/opencode", ".codeium/windsurf"):
+                   ".config/opencode", ".codeium/windsurf", ".grok", ".kimi-code", ".qwen",
+                   ".config/kilo", ".copilot", ".factory", ".config/crush", ".cline", ".vibe",
+                   ".config/amp", ".kiro"):
         (tmp_path / folder).mkdir(parents=True)
     (tmp_path / ".gemini/settings.json").write_text("{}")
-    connect._app_data("Code").mkdir(parents=True)
-    connect._app_data("Claude").mkdir(parents=True)
+    connect.app_data("Code").mkdir(parents=True)
+    connect.app_data("Claude").mkdir(parents=True)
     return tmp_path
 
 
@@ -45,12 +48,34 @@ def test_every_app_gets_the_server_and_running_it_again_changes_nothing(home):
     assert {r["app"] for r in results} == {a.name for a in connect.apps()}
     assert all(r["ok"] for r in results), results
     for path in (".claude.json", ".cursor/mcp.json", ".gemini/settings.json",
-                 ".gemini/config/mcp_config.json", ".codeium/windsurf/mcp_config.json"):
-        server = json.loads((home / path).read_text())["mcpServers"]["continuum"]
+                 ".gemini/config/mcp_config.json", ".codeium/windsurf/mcp_config.json",
+                 ".kimi-code/mcp.json", ".qwen/settings.json", ".factory/mcp.json",
+                 ".copilot/mcp-config.json", ".cline/data/settings/cline_mcp_settings.json",
+                 ".kiro/settings/mcp.json", (".config/crush/crush.json", "mcp"),
+                 (".config/amp/settings.json", "amp.mcpServers")):
+        path, key = path if isinstance(path, tuple) else (path, "mcpServers")
+        server = json.loads((home / path).read_text())[key]["continuum"]
         assert (server["command"], server["args"]) == (CMD, ["mcp"]), path
     codex = tomllib.loads((home / ".codex/config.toml").read_text())
     assert codex["mcp_servers"]["continuum"] == {"command": CMD, "args": ["mcp"]}
     assert f'COMMAND = "{CMD}"' in (home / ".config/opencode/plugins/continuum.js").read_text()
+    assert tomllib.loads((home / ".grok/config.toml").read_text()) == codex
+    vibe = tomllib.loads((home / ".vibe/config.toml").read_text())["mcp_servers"]
+    assert [(v["name"], v["command"], v["args"]) for v in vibe] == [("continuum", [CMD], ["mcp"])]
+    for app, events in (("grok", json.loads((home / ".grok/hooks/continuum.json").read_text())),
+                        ("qwen", json.loads((home / ".qwen/settings.json").read_text())),
+                        ("droid", json.loads((home / ".factory/settings.json").read_text()))):
+        handler = events["hooks"]["PreToolUse"][0]["hooks"][0]
+        assert handler["command"] == f"{CMD} hook {app} --user"
+    kimi = tomllib.loads((home / ".kimi-code/config.toml").read_text())["hooks"]
+    assert {"event": "Stop", "command": f"{CMD} hook kimi --user", "timeout": 15} in kimi
+    crush = json.loads((home / ".config/crush/crush.json").read_text())["hooks"]
+    assert crush["TurnEnd"][0]["command"] == f"{CMD} hook crush --user"
+    kilo = (home / ".config/kilo/plugin/continuum.js").read_text()
+    assert 'APP = "kilo"' in kilo and "__CONTINUUM" not in kilo
+    plugin = home / ".claude/skills/continuum-model-change"
+    assert json.loads((plugin / "hooks/hooks.json").read_text())["modules"] == ["./register.js"]
+    assert f'COMMAND = "{CMD}"' in (plugin / "hooks/register.js").read_text()
     before = _files(home)
     connect.run(CMD)
     assert _files(home) == before
@@ -73,6 +98,7 @@ def test_disconnect_leaves_exactly_what_the_person_had(home):
         "mcpServers": {"other": {"command": "o"}}}
     left = "".join(_files(home).values())
     assert CMD not in left and "coding_resume" not in left
+    assert not (home / ".claude/skills").exists()
 
 
 def test_a_moved_installation_replaces_its_old_path(home):
@@ -110,7 +136,8 @@ def test_a_symlinked_settings_file_stays_a_symlink(home):
 def test_only_installed_apps_are_touched(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(connect, "_has", lambda *programs: "codex" in programs)
-    for var in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "COPILOT_HOME", "APPDATA"):
+    for var in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "COPILOT_HOME", "APPDATA",
+                "GROK_HOME", "KIMI_CODE_HOME", "CLINE_DIR", "VIBE_HOME"):
         monkeypatch.delenv(var, raising=False)
     assert [r["app"] for r in connect.run(CMD)] == ["ChatGPT desktop app and Codex"]
     assert {p.name for p in tmp_path.iterdir()} == {".codex"}
@@ -145,6 +172,38 @@ def test_cursor_running_claude_code_hooks_does_not_record_twice(home):
     connect.run(CMD)
     assert hooks._imported_by_cursor("claude-code", payload)
     assert not hooks._imported_by_cursor("claude-code", {"hook_event_name": "PreToolUse"})
+
+
+def test_grok_running_the_hooks_of_other_apps_records_once_and_as_grok(home, monkeypatch):
+    assert hooks._running_in_grok("claude-code") == "claude-code"
+    monkeypatch.setenv("GROK_SESSION_ID", "s")
+    assert hooks._running_in_grok("claude-code") == "grok"             # nobody else reports it
+    connect.run(CMD)
+    assert hooks._running_in_grok("cursor") is None
+    assert hooks._running_in_grok("grok") == "grok"
+
+
+@pytest.mark.parametrize(("app", "payload", "late"), [
+    ("grok", {}, True), ("crush", {}, True), ("copilot", {}, True), ("kimi", {}, False),
+    ("copilot", {"transcript_path": "/x.json"}, False), ("claude-code", {}, False)])
+def test_the_brief_comes_with_the_first_tool_call_where_the_start_is_ignored(
+        home, monkeypatch, app, payload, late):
+    assert hooks._late(app, payload) is late
+    monkeypatch.setattr(hooks, "_with_sdk", lambda work: "THE BRIEF")
+    first = hooks._late_brief(app, {"session_id": "c"})
+    assert json.loads(first)["hookSpecificOutput"] == {
+        "hookEventName": "PreToolUse", "additionalContext": "THE BRIEF"}
+    assert hooks._late_brief(app, {"session_id": "c"}) == ""           # once in a chat
+    assert hooks._late_brief(app, {"session_id": "d", "agent_id": "helper"}) == ""
+
+
+@pytest.mark.parametrize("app", ["grok", "kimi", "qwen", "droid", "crush"])
+def test_the_compatible_apps_get_json(app):
+    assert hooks.family(app) == "compatible"
+    out = json.loads(hooks.context_output(app, "B"))["hookSpecificOutput"]
+    assert out == {"hookEventName": "SessionStart", "additionalContext": "B"}
+    denied = json.loads(hooks.deny_output(app, "no"))["hookSpecificOutput"]
+    assert denied["permissionDecision"] == "deny"
 
 
 # ---- the newly supported apps -----------------------------------------------------------
@@ -187,7 +246,8 @@ if p.get("tool_input", {{}}).get("command") == "npm publish":
     fake.chmod(0o755)
     source = (Path(connect.__file__).with_name("opencode_plugin.js")).read_text()
     (tmp_path / "plugin.mjs").write_text(
-        source.replace('"__CONTINUUM_COMMAND__"', json.dumps(str(fake))))
+        source.replace('"__CONTINUUM_COMMAND__"', json.dumps(str(fake)))
+        .replace("__CONTINUUM_APP__", "opencode"))
     (tmp_path / "drive.mjs").write_text("""
 import { Continuum } from "./plugin.mjs"
 const client = { session: { get: async ({ path }) =>

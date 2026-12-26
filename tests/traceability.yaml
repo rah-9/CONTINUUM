@@ -310,3 +310,16 @@ R23_continue_a_chat:
   - tests/unit/test_chats.py::test_kept_chats_are_private_searchable_and_without_secrets
   - tests/unit/test_chats.py::test_only_chats_can_be_loaded
   - tests/unit/test_chats.py::test_connect_lets_only_our_extension_start_continuum
+R24_change_the_model_inside_a_chat:
+  - tests/unit/test_model_change.py::test_every_word_of_the_person_is_kept_before_anything_else
+  - tests/unit/test_model_change.py::test_the_limit_holds_for_every_kind_of_chat
+  - tests/unit/test_model_change.py::test_the_command_gives_the_state_only_when_another_model_answers
+  - tests/unit/test_model_change.py::test_the_claude_code_plugin
+  - tests/unit/test_model_change.py::test_opencode_and_kilo_replace_the_history_before_the_change
+R25_every_coding_agent_with_its_skills:
+  - tests/unit/test_connect.py::test_every_app_gets_the_server_and_running_it_again_changes_nothing
+  - tests/unit/test_connect.py::test_disconnect_leaves_exactly_what_the_person_had
+  - tests/unit/test_connect.py::test_grok_running_the_hooks_of_other_apps_records_once_and_as_grok
+  - tests/unit/test_connect.py::test_the_brief_comes_with_the_first_tool_call_where_the_start_is_ignored
+  - tests/unit/test_agent_chats.py::test_a_chat_of_each_agent_is_complete
+  - tests/unit/test_agent_chats.py::test_a_skill_from_any_app_can_be_used_in_every_app

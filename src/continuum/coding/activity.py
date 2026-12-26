@@ -21,6 +21,8 @@ Field maps (documented hook payloads, checked against each app's reference):
 * VS Code / Copilot: Claude Code's fields. OpenCode: our plugin sends the same fields.
 * Antigravity: ``toolCall`` (``name``, ``args``), ``stepIdx``, ``conversationId``,
   ``workspacePaths``; the event is on the command line (``from_antigravity``).
+* Grok Build, Kimi Code, Qwen Code, Factory Droid, Crush, Copilot CLI: Claude Code's fields,
+  with the result as ``tool_output`` or ``tool_result`` in some.
 * Cursor: ``beforeShellExecution`` / ``afterShellExecution`` (``command``, ``output``),
   ``beforeMCPExecution`` / ``afterMCPExecution`` (``tool_name``, ``tool_input``,
   ``result_json``), ``afterFileEdit`` (``file_path``, ``edits``).
@@ -69,6 +71,19 @@ READ_TOOLS = frozenset({
     "list", "lsp", "question", "grep_search", "semantic_search", "get_errors",
     "manage_todo_list", "fetch_webpage", "get_terminal_output", "view_file", "search_web",
     "read_url_content",
+    # Grok Build
+    "get_command_or_subagent_output", "kill_command_or_subagent", "scheduler_list",
+    "search_tool", "enter_plan_mode", "exit_plan_mode", "ask_user_question", "todo_write",
+    # Kimi Code, Qwen Code, Factory Droid
+    "fetchurl", "todolist", "getgoal", "creategoal", "updategoal", "setgoalbudget",
+    "cronlist", "waitfor", "tool_search", "askuser", "exitspecmode",
+    # GitHub Copilot CLI
+    "read_bash", "stop_bash", "list_bash", "read_agent", "list_agents", "report_intent",
+    "fetch_copilot_cli_documentation", "session_store_sql", "sql", "ask_user",
+    # Crush, Kilo Code, Cline
+    "agentic_fetch", "crush_info", "job_kill", "job_output", "lsp_diagnostics",
+    "lsp_references", "sourcegraph", "todos", "kilo_local_recall", "goal", "goal_report",
+    "board_read", "read_files", "search_codebase", "submit_and_exit",
 })
 WRITE_TOOLS = frozenset({
     "edit", "multiedit", "write", "notebookedit", "apply_patch", "write_file", "replace",
@@ -76,16 +91,22 @@ WRITE_TOOLS = frozenset({
     "delete_file", "search_replace", "afterfileedit", "delete", "patch",
     "replace_string_in_file", "multi_replace_string_in_file", "insert_edit_into_file",
     "replace_file_content", "multi_replace_file_content", "write_to_file",
+    "create", "editor", "image_gen", "image_edit",
 })
 SHELL_TOOLS = frozenset({"bash", "shell", "local_shell", "exec_command", "run_shell_command",
                          "container.exec", "unified_exec", "run_terminal_cmd", "terminal",
-                         "powershell", "write_stdin", "run_in_terminal", "run_command"})
-DELEGATE_TOOLS = frozenset({"task", "agent", "subagent", "spawn_agent", "runsubagent"})
+                         "powershell", "write_stdin", "run_in_terminal", "run_command",
+                         "run_terminal_command", "execute", "run_commands",
+                         "background_process"})
+DELEGATE_TOOLS = frozenset({"task", "agent", "subagent", "spawn_agent", "runsubagent",
+                            "spawn_subagent", "agentswarm", "run_dynamic_workflow"})
+# tools that call another tool, which some apps show only in their input
+WRAPPER_TOOLS = frozenset({"use_tool", "tool_call"})
 OWN_TOOLS = frozenset({
     "coding_resume", "coding_start", "coding_brief", "coding_add_task",
     "coding_set_task_status", "coding_complete_task", "coding_note", "coding_checkpoint",
     "coding_run_check", "coding_recall", "coding_show", "coding_view_image",
-    "coding_sessions", "coding_close"})
+    "coding_sessions", "coding_close", "continue_chat", "load_chat", "read_chat", "use_skill"})
 
 # MCP tools: a name that only reads (get_issue, list_files, search_code, ...) is a read;
 # anything else may write somewhere outside the repository.
@@ -98,6 +119,9 @@ _MCP_WRITE_WORD = re.compile(
     r"merge|close|open|assign|move|rename|publish|deploy|run|exec|trigger|start|stop|"
     r"cancel|approve|reject|comment|reply|upload|archive|restore|invite|transfer|pay|"
     r"charge|refund|book|submit|commit|push|reset|revoke|grant|enable|disable)")
+
+
+_OWN_NAME = re.compile(r"(?:mcp_+)?continuum[_:-]+(\w+)$")
 
 
 def _mcp_effect(short: str) -> str:
@@ -167,6 +191,9 @@ def command_of(tool_input: Any) -> str | None:
     if not isinstance(tool_input, dict):
         return None
     value = tool_input.get("command", tool_input.get("cmd", tool_input.get("CommandLine")))
+    if value is None and isinstance(tool_input.get("commands"), list):          # Cline
+        value = "\n".join(str(c.get("command", c) if isinstance(c, dict) else c)
+                          for c in tool_input["commands"])
     if isinstance(value, list) and value and all(isinstance(v, str) for v in value):
         if len(value) == 3 and value[0].rsplit("/", 1)[-1] in ("bash", "sh", "zsh") \
                 and value[1] in ("-c", "-lc"):
@@ -221,6 +248,9 @@ def classify(tool: str, tool_input: Any = None) -> dict[str, Any]:
     """``{"kind", "server", "effect"}`` for a tool name (any app's naming)."""
     name = _norm(tool)
     server = None
+    own = _OWN_NAME.match(name)
+    if own and own.group(1) in OWN_TOOLS:                # however an app joins the names
+        return {"kind": "mcp", "server": "continuum", "effect": "read"}
     if name.startswith("mcp__"):                         # Claude Code, Codex
         parts = tool.split("__", 2)
         server = parts[1] if len(parts) > 1 else None
@@ -241,6 +271,9 @@ def classify(tool: str, tool_input: Any = None) -> dict[str, Any]:
         # no server name here; Continuum's own journal tools are recognised by theirs
         return {"kind": "mcp", "server": None,
                 "effect": "read" if short in OWN_TOOLS else _mcp_effect(short)}
+    if "__" in name.strip("_"):                          # Grok: s__t, Factory Droid: s___t
+        server, _, short = tool.partition("__")
+        return {"kind": "mcp", "server": server, "effect": _mcp_effect(short.lstrip("_"))}
     if name in DELEGATE_TOOLS:
         return {"kind": "subagent", "server": None, "effect": "delegate"}
     if name == "skill":
@@ -289,7 +322,8 @@ def text_of_output(value: Any) -> str:
     if isinstance(value, dict) and media.is_media(value):
         return media.label(media.describe(media.find(value)[0]))
     if isinstance(value, dict):
-        for key in ("stdout", "output", "aggregated_output", "content", "llmContent",
+        for key in ("output_for_prompt", "text_result_for_llm", "stdout", "output",
+                    "aggregated_output", "content", "llmContent",
                     "result", "text", "returnDisplay"):
             inner = value.get(key)
             if isinstance(inner, str | list) and inner:
@@ -403,6 +437,12 @@ def from_hook(app: str, payload: dict[str, Any]) -> dict[str, Any] | None:
     if low in ("pretooluse", "posttooluse", "posttoolusefailure", "beforetool", "aftertool"):
         tool = _str(payload, "tool_name", "toolName") or "unknown"
         tool_input = payload.get("tool_input", payload.get("toolInput"))
+        if _norm(tool) in WRAPPER_TOOLS and isinstance(tool_input, dict):
+            inner = _str(tool_input, "tool_name", "name", "tool")
+            if inner:
+                tool = inner
+                tool_input = next((tool_input[k] for k in ("tool_input", "arguments", "args",
+                                   "input", "params") if k in tool_input), tool_input)
     elif low in ("beforeshellexecution", "aftershellexecution"):
         tool = "Shell"
         tool_input = {"command": payload.get("command")}
@@ -458,8 +498,8 @@ def from_hook(app: str, payload: dict[str, Any]) -> dict[str, Any] | None:
     if low in ("pretooluse", "beforetool", "beforeshellexecution", "beforemcpexecution"):
         return {**common, "phase": "start"}
     # a finish (Cursor's afterFileEdit is a finished edit with no separate start)
-    response = payload.get("tool_response", payload.get("toolResponse",
-                                                         payload.get("tool_output")))
+    response = next((payload[k] for k in ("tool_response", "toolResponse", "tool_output",
+                                          "tool_result") if k in payload), None)
     if isinstance(response, str) and response[:1] in "{[":   # Cursor: JSON as a string
         with contextlib.suppress(ValueError):
             response = json.loads(response)

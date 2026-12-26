@@ -19,8 +19,9 @@ To keep **coding work** across a switch of your coding agent's model (what was d
 ## The "you changed the model" notice in coding apps
 
 Some apps warn or start a new chat when you change model mid-conversation. Others keep the
-chat and send its whole history to the new model. Continuum cannot change an app's own
-dialog, but it makes both outcomes safe:
+chat and send its whole history to the new model. In **Claude Code, OpenCode and Kilo Code**
+Continuum replaces that history with the chat's state by itself, so there is nothing to do
+([CODING-AGENTS.md](CODING-AGENTS.md)). In the others:
 
 - **A new chat:**
   - In Claude Code the brief is put into it automatically (session-start hook, also after `/clear` and compaction).

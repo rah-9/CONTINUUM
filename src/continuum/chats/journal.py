@@ -29,7 +29,8 @@ FROM coding_events e LEFT JOIN coding_blobs b ON b.session_id = e.session_id
 WHERE e.payload_json->>'chat_id' = %s AND e.payload_json->>'source' = %s
   AND e.type IN ('ChatCaptured', 'ToolCallStarted', 'ToolCallFinished')
 ORDER BY e.session_id, e.seq"""
-APPS_HERE = [a for a in APPS if a not in (*OWN, "claude", "chatgpt", "gemini")]
+# Copilot is both: its command line keeps files, VS Code does not
+APPS_HERE = [a for a in APPS if a not in (*OWN, "claude", "chatgpt", "gemini") or a == "copilot"]
 
 
 def heads(store: Store) -> list[Head]:

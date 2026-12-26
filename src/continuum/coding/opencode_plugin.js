@@ -2,27 +2,31 @@
 // Copyright (c) 2026 the Continuum copyright holder. All rights reserved.
 // Written by `continuum connect`; removed by `continuum disconnect`. Do not edit.
 //
-// Connects OpenCode to Continuum: starts the MCP server, puts the brief into new chats and
-// reports prompts, tool calls and answers through `continuum hook opencode`, in the payload
-// shape of Claude Code's hooks. It never breaks OpenCode: every failure is swallowed, except
+// Connects OpenCode and Kilo Code to Continuum: starts the MCP server, puts the brief into new chats and
+// reports prompts, tool calls and answers through `continuum hook`, in the payload
+// shape of Claude Code's hooks. It never breaks the app: every failure is swallowed, except
 // a refusal of an external call while an earlier one has an unknown outcome.
 import { spawn } from "node:child_process"
 
 const COMMAND = "__CONTINUUM_COMMAND__"
+const APP = "__CONTINUUM_APP__"          // opencode, or kilo: Kilo Code runs the same plugins
+const LONG = 160000                      // characters; a shorter history is read again
 
-function hook(payload) {
+const hook = (payload) => run(["hook", APP, "--user"], JSON.stringify(payload))
+
+function run(args, input) {
   return new Promise((resolve) => {
     let out = "", err = ""
     const done = (code) => resolve({ code, out, err })
     try {
-      const child = spawn(COMMAND, ["hook", "opencode", "--user"], { windowsHide: true })
+      const child = spawn(COMMAND, args, { windowsHide: true })
       const timer = setTimeout(() => { child.kill(); done(0) }, 20000)
       child.stdout.on("data", (d) => { out += d })
       child.stderr.on("data", (d) => { err += d })
       child.on("error", () => { clearTimeout(timer); done(0) })
       child.on("close", (code) => { clearTimeout(timer); done(code) })
       child.stdin.on("error", () => {})
-      child.stdin.end(JSON.stringify(payload))
+      child.stdin.end(input)
     } catch { done(0) }
   })
 }
@@ -33,6 +37,7 @@ export const Continuum = async ({ client, directory }) => {
   const roles = new Map()      // message -> role
   const answers = new Map()    // session -> { message, parts }
   const reminders = new Map()  // session -> what earlier chats hold on the last message
+  const states = new Map()     // first message for a new model -> the chat's state before it
   let servers = ["continuum"]
   let queue = Promise.resolve()
 
@@ -91,6 +96,30 @@ export const Continuum = async ({ client, directory }) => {
       if (text) output.system.push(text)
       const more = reminders.get(input.sessionID)
       if (more) output.system.push(more)
+    },
+    // The model was changed inside the chat: the new one has nothing cached, so it gets the
+    // chat's state in place of everything before the change (`continuum carry`). The state
+    // is the same on every request, so it is cached from then on. The chat itself stays.
+    "experimental.chat.messages.transform": async (_, output) => {
+      const list = output.messages
+      const current = list.findLast((m) => m.info.role === "user")?.info
+      if (!current?.model) return
+      const other = list.findLastIndex((m) => m.info.role === "assistant" && !m.info.summary
+        && (m.info.modelID !== current.model.modelID
+          || m.info.providerID !== current.model.providerID))
+      const start = list.findIndex((m, i) => i > other && m.info.role === "user")
+      if (other < 0 || start < 1) return
+      const before = list.slice(0, start)
+      if (JSON.stringify(before.map((m) => m.parts)).length < LONG) return
+      const first = list[start]
+      if (!states.has(first.info.id))
+        states.set(first.info.id, run(["carry", APP, first.info.sessionID, "--before",
+          first.info.id], "").then((r) => (r.code === 0 ? r.out : "")))
+      const text = await states.get(first.info.id)
+      if (!text) return
+      list.splice(0, start + 1, { ...first, parts: [
+        { id: "prt_continuum", sessionID: first.info.sessionID, messageID: first.info.id,
+          type: "text", text, synthetic: true }, ...first.parts] })
     },
     "tool.execute.before": async (input, output) => {
       const [session, agent] = await owner(input.sessionID)

@@ -122,7 +122,7 @@ Repository paths are contained: never `/` or the home directory itself, and insi
 ```mermaid
 flowchart LR
     W["claude.ai, chatgpt.com, gemini.google.com<br/>(browser extension)"] -- "the open chat, native messaging" --> F[(private files<br/>~/.continuum/chats)]
-    D["Claude Code, Codex and ChatGPT desktop,<br/>Gemini CLI, OpenCode: their own files"] --> L
+    D["Claude Code, Codex and ChatGPT desktop,<br/>Gemini CLI, OpenCode, Kilo, Grok Build, Kimi,<br/>Qwen, Droid, Crush, Cline: their own files"] --> L
     J["Cursor, VS Code, Antigravity:<br/>Continuum's journal"] --> L
     F --> L["chats/library.py<br/>list, load"] --> R["chats/render.py<br/>one text"]
     R -- "MCP App page, prompt, tools" --> A["ChatGPT desktop, Claude Desktop,<br/>coding agents"]
@@ -132,9 +132,34 @@ flowchart LR
 1. **Reading.** Each source becomes the same list of steps (`chats/model.py`): what the person wrote, what the assistant wrote, tool calls with input and result, sub-agents with their own steps. Only the active branch is taken. Private reasoning is left out.
 2. **Web pages.** `tap.js` passes on the data the page itself loads for an open chat. `page.js` adds what is on the page and newer than that data, by aligning the turns (`web.add_visible`). The extension never sends a request to the AI service. A temporary chat, which has no address, is not kept.
 3. **The link.** The browser starts `continuum` for our extension only (`browser_host.py`). There is no port, and a website cannot use it.
-4. **Writing.** `render` includes everything. When a chat does not fit it shortens tool calls and results from the oldest on, then leaves out the oldest steps, and says so. Words are not shortened before that. Tool results are fenced so that they cannot pass as messages.
+4. **Writing.** `render` includes everything. When a chat does not fit it shortens tool calls and results from the oldest on, then condenses the older part (§12), and says so. Words are not shortened before that. Tool results are fenced so that they cannot pass as messages.
 5. **Offering.** `continue_chat` carries a page (`panel.html`, MCP Apps) and OpenAI's `global` entry point, which puts "Continue a chat" into ChatGPT's sidebar; choosing a chat opens a new conversation with it. Other apps list it as the prompt `continue_chat`. On the web pages the extension fills the message box, with a file when the chat is long.
 6. **Trust.** A model can call these three read-only tools and so read the person's other chats. The instructions limit them to the person's request; the app's own permission question for tools applies. They change nothing.
+
+## 12. Changing the model inside a chat, and skills
+
+```mermaid
+sequenceDiagram
+    participant P as Person
+    participant A as Claude Code
+    participant G as our plugin
+    participant C as continuum carry
+    participant M as new model
+    P->>A: picks another model
+    A->>G: PostModelSwitch (from, to, size)
+    G->>C: chat file
+    C-->>G: the state (no database, no model)
+    G->>A: compact, answered with the state
+    P->>A: next message
+    A->>M: state + message
+```
+
+1. **When.** The model really changed, the history has at least about 40,000 tokens, no answer is running, and it is not the app's own fallback. Also when a chat is reopened and its two newest answers came from another model.
+2. **OpenCode and Kilo Code** have no such event. The plugin sees every request: the history before the first message to the new model is replaced in the request only. The stored chat is unchanged, and the state is the same on every later request.
+3. **The state** (`chats/condense.py`). The person's messages, the newest steps, and for the older ones what was done and concluded; the task list; the files changed. Eight levels of detail; the first that fits is used, then the newest turns get what room is left. The newest steps give up room before the person's words do.
+4. **It is not the person's message.** It starts with a fixed line by which every reader of chat files leaves it out, so a later state, a continued chat and the journal never take it for the person's words.
+5. **Failure.** No state: the plugin declines its compaction or leaves the request as it is.
+6. **Skills** (`coding/skills.py`): `use_skill` reads `SKILL.md` files only in the folders where the apps look for them. It runs nothing.
 
 ---
 
